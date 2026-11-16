@@ -68,27 +68,15 @@ func BootAndExecute[W Word[W], M Core[W]](pr Program[W], m M, input map[string]b
 ) (output map[string]bit.Array, traceable bool, errs []error) {
 	//
 	var (
-		steps  uint64
-		inputs map[string][]W
-		stats  = util.NewPerfStats()
+		stats = util.NewPerfStats()
+		steps uint64
 	)
-	// Execute machine in chunks of 1K steps
-	if inputs, errs = DecodeInputs(pr, input); len(errs) != 0 {
-		return nil, false, errs
+	//
+	output, traceable, steps, errs = bootAndRun(pr, m, input, n)
+	// Log stats (on success)
+	if len(errs) == 0 {
+		stats.Log(fmt.Sprintf("Machine execution (%d steps)", steps))
 	}
-	// Boot & execute
-	if err := m.Boot("main", inputs); err != nil {
-		errs = append(errs, err)
-	} else if steps, err = ExecuteAll(m, n); err != nil {
-		errs = append(errs, err)
-		// Recognised failures don't prevent tracing.
-		_, traceable = err.(*Failure)
-	} else {
-		output, errs = EncodeOutputs(pr, m.Outputs())
-		traceable = true
-	}
-	// Log stats
-	stats.Log(fmt.Sprintf("Machine execution (%d steps)", steps))
 	//
 	return output, traceable, errs
 }
@@ -100,35 +88,39 @@ func BootAndExecute[W Word[W], M Core[W]](pr Program[W], m M, input map[string]b
 func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strategy CheckPointer,
 ) (output map[string]bit.Array, traceable bool, errors []error) {
 	var (
-		err   error
-		fid   uint16
-		steps uint64
-		stats = util.NewPerfStats()
+		err           error
+		booting       = true
+		bootId, funId uint16
+		bootOK        bool
+		steps         uint64
+		stats         = util.NewPerfStats()
 		// record how many checkpoints
 		nCheckpoints uint
 		nShardSteps  uint64
 		clocked      = strategy.Clock()
-		//
-		inputs map[string][]W
 	)
 	// Locate the function whose calls are to be checkpointed.
-	if fid, err = descriptor.CheckShardingStrategy(pr, strategy.ShardingStrategy); err != nil {
+	if bootId, bootOK = pr.HasModule("main"); !bootOK {
+		return nil, false, []error{fmt.Errorf("missing boot function \"main\"")}
+	} else if funId, err = descriptor.CheckShardingStrategy(pr, strategy.ShardingStrategy); err != nil {
 		return nil, false, []error{err}
 	}
-	// Register a breakpoint at the shard function's entry, and build an
-	// interpreter around this.
-	bci := NewBytecodeInterpreter(pr.BreakPoint(fid, 0))
+	// Register a breakpoint at fn's entry and build an interpreter for the
+	// result, so the breakpointer fires each time fn is entered.
+	bci := NewBytecodeInterpreter(pr.BreakPoint(bootId, 0).BreakPoint(funId, 0))
 	// Write a checkpoint as a hex string, one per line.  The counter governs how
 	// frequently this actually fires: it triggers every interval entries of fn.
 	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
 		// Only record once every interval-th invocation of fn.
-		if entry && clocked() {
+		if entry && (booting || clocked()) {
 			// Apply next checkpoint
 			strategy.checkpoint(nShardSteps+1, bci.CheckPoint())
 			// Increase count of checkpoints
 			nCheckpoints++
 			// Reset shard steps
 			nShardSteps = 0
+			// Booting only holds for first breakpoint
+			booting = false
 		} else if entry {
 			// Count step towards current shard.
 			nShardSteps++
@@ -136,25 +128,8 @@ func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strate
 		// Don't interrupt
 		return false
 	})
-	// Decode inputs and boot machine
-	if inputs, errors = DecodeInputs(pr, in); len(errors) != 0 {
-		return nil, false, errors
-	} else if err := bci.Boot("main", inputs); err != nil {
-		return nil, false, append(errors, err)
-	}
-	// Set initial checkpoint to from beginning of execution until the first
-	// time the target function is executed.
-	strategy.checkpoint(0, bci.CheckPoint())
-	// Execute machine to generate checkpoints
-	if steps, err = ExecuteAll(bci, math.MaxUint); err != nil {
-		errors = append(errors, err)
-		// Recognised failures don't prevent tracing.
-		_, traceable = err.(*Failure)
-	} else {
-		// Encode outputs
-		output, errors = EncodeOutputs(pr, bci.Outputs())
-		traceable = true
-	}
+	// Run the program
+	output, traceable, steps, errors = bootAndRun(pr, bci, in, math.MaxUint64)
 	// Log stats
 	stats.Log(fmt.Sprintf("Machine execution (%d steps, %d checkpoints)", steps, nCheckpoints))
 	// Done
@@ -418,6 +393,27 @@ func validateInputOutput[T any](data map[string]T, visited map[string]bool, msg 
 // ======================================================================================
 // Helpers
 // ======================================================================================
+
+func bootAndRun[W Word[W], M Core[W]](pr Program[W], m M, in map[string]bit.Array, n uint64,
+) (output map[string]bit.Array, traceable bool, steps uint64, errors []error) {
+	var inputs map[string][]W
+	// Decode inputs and boot machine
+	if inputs, errors = DecodeInputs(pr, in); len(errors) != 0 {
+		return nil, false, 0, errors
+	} else if err := m.Boot("main", inputs); err != nil {
+		return nil, false, 0, append(errors, err)
+	} else if steps, err = ExecuteAll(m, n); err != nil {
+		errors = append(errors, err)
+		// Recognised failures don't prevent tracing.
+		_, traceable = err.(*Failure)
+	} else {
+		// Encode outputs
+		output, errors = EncodeOutputs(pr, m.Outputs())
+		traceable = true
+	}
+	// Done
+	return output, traceable, steps, errors
+}
 
 func constructTracingInterpreter[W Word[W], F Element[F], T Tracer[W, F, T]](pr Program[W], tracer T,
 ) *interpreter.Interpreter[W] {
