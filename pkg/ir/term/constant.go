@@ -111,7 +111,7 @@ func (p *Constant[F, T]) Simplify() T {
 func (p *Constant[F, T]) ValueRange() util_math.Interval {
 	var c big.Int
 	// Extract big integer from field element
-	c.SetBytes(p.Value.Bytes())
+	c.Set(p.Value.BigInt())
 	// Return as interval
 	return util_math.NewInterval(c, c)
 }
