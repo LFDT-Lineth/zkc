@@ -133,11 +133,11 @@ func checkValidInternal(t *testing.T, test TestCase) {
 			traceConfig = traceConfig.WithSharding(test.sharding.Unwrap())
 		}
 		// Run the test (without gogen)
-		runConstraintTest(t, p, test.vector, field, traceConfig)
+		runConstraintTest(t, p, test.vector, test.preflight, field, traceConfig)
 		// Run GoGen constraint test (if requested)
 		if gogen := test.gogen; gogen.HasValue() {
 			// Rerun test (with gogen)
-			runConstraintTest(t, p, test.vector, field, traceConfig.WithGoGen(gogen))
+			runConstraintTest(t, p, test.vector, test.preflight, field, traceConfig.WithGoGen(gogen))
 		}
 	}
 }
@@ -208,21 +208,22 @@ func runExecutionTest[F field.Element[F], W vm.Word[W]](t *testing.T, p vm.Progr
 	}
 }
 
-func runConstraintTest(t *testing.T, p vm.Program[vm.Uint], test TestVector, f field.Config, traceCfg vm.TraceConfig) {
+func runConstraintTest(t *testing.T, p vm.Program[vm.Uint], test TestVector, preflight bool, f field.Config,
+	traceCfg vm.TraceConfig) {
 	// Dispatch based on field config
 	switch f {
 	case field.GF_251:
-		testConstraintsWithField[gf251.Element, vm.Uint32](t, p, test, traceCfg)
+		testConstraintsWithField[gf251.Element, vm.Uint32](t, p, test, preflight, traceCfg)
 	case field.GF_8209:
-		testConstraintsWithField[gf8209.Element, vm.Uint32](t, p, test, traceCfg)
+		testConstraintsWithField[gf8209.Element, vm.Uint32](t, p, test, preflight, traceCfg)
 	case field.KOALABEAR_16, field.KOALABEAR_24:
-		testConstraintsWithField[koalabear.Element, vm.Uint32](t, p, test, traceCfg)
+		testConstraintsWithField[koalabear.Element, vm.Uint32](t, p, test, preflight, traceCfg)
 	case field.GOLDILOCKS_32:
-		testConstraintsWithField[goldilocks.Element, vm.Uint64](t, p, test, traceCfg)
+		testConstraintsWithField[goldilocks.Element, vm.Uint64](t, p, test, preflight, traceCfg)
 	case field.MAMABEAR_32:
-		testConstraintsWithField[mamabear.Element, vm.Uint64](t, p, test, traceCfg)
+		testConstraintsWithField[mamabear.Element, vm.Uint64](t, p, test, preflight, traceCfg)
 	case field.MAMABEAR2_32:
-		testConstraintsWithField[mamabear2.Element, vm.Uint64](t, p, test, traceCfg)
+		testConstraintsWithField[mamabear2.Element, vm.Uint64](t, p, test, preflight, traceCfg)
 	case field.BLS12_377:
 		//testConstraintsWithField[bls12_377.Element](t, p, test, paddingStrategy)
 		panic("BLS12_377 not currently supported for tracing")
@@ -232,7 +233,7 @@ func runConstraintTest(t *testing.T, p vm.Program[vm.Uint], test TestVector, f f
 }
 
 func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p vm.Program[vm.Uint], test TestVector,
-	traceCfg vm.TraceConfig) {
+	preflight bool, traceCfg vm.TraceConfig) {
 	//
 	var (
 		// construct binary file
@@ -240,14 +241,14 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		// decode inputs / outputs
 		inputs, _ = vm.FilterInputs(p, test.data)
 		// generate trace
-		traceOutputs, tr, traceErrors = binf.Trace(inputs, traceCfg)
+		traceOutputs, maybeTr, traceErrors = binf.Trace(inputs, traceCfg)
 	)
 	// Check whether a trace was actually generated.
-	if tr.IsEmpty() {
+	if maybeTr.IsEmpty() {
 		failNow(t, traceErrors...)
 	}
 	// Check constraints
-	failures, checkErrors := binf.Check(traceCfg, tr.Unwrap())
+	failures, checkErrors := binf.Check(traceCfg, maybeTr.Unwrap())
 	// Fail automatically on any internal error arising during tracing
 	failIfNot[*vm.Failure](t, traceErrors...)
 	failIfNot[*vm.Failure](t, checkErrors...)
@@ -266,22 +267,62 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		// Check matching outputs
 		checkMatchingOutputs(t, p, traceOutputs, test)
 	}
-	// Run trace inputs check
+	// Run preflight check (if applicable)
 	if len(traceErrors) == 0 {
-		t.Run("trace-inputs", func(t *testing.T) {
-			runTraceInputsTest(t, test, traceCfg, binf, inputs, tr.Unwrap())
-		})
-	}
-	// Run checks on the shape of the trace
-	if len(traceErrors) == 0 {
-		t.Run("trace-shape", func(t *testing.T) {
-			runTraceShapeTests(t, binf, test, traceCfg.PaddingStrategy(), tr.Unwrap())
-		})
+		var tr = maybeTr.Unwrap()
+		// Run preflight check
+		if preflight {
+			t.Run("preflight", func(t *testing.T) {
+				runPreFlightTest(t, test, binf, traceCfg, tr, inputs)
+			})
+		}
+		// Run trace inputs check
+		if len(traceErrors) == 0 {
+			t.Run("trace-inputs", func(t *testing.T) {
+				runTraceInputsTest(t, test, binf, traceCfg, tr, inputs)
+			})
+		}
+		// Run checks on the shape of the trace
+		if len(traceErrors) == 0 {
+			t.Run("trace-shape", func(t *testing.T) {
+				runTraceShapeTests(t, test, binf, traceCfg, tr)
+			})
+		}
 	}
 }
 
-func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, traceCfg vm.TraceConfig,
-	binf *constraints.BinaryFile[F, W], inputs map[string]bit.Array, tr trace.LazyTrace[F]) {
+func runPreFlightTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
+	binf *constraints.BinaryFile[F, W], traceCfg vm.TraceConfig, ltr trace.LazyTrace[F], inputs map[string]bit.Array) {
+	//
+	var (
+		program                          = binf.RawProgram()
+		out, optPreflight, errsPreFlight = binf.PreFlight(inputs, traceCfg)
+		optTrace, errsTrace              = trace.Collect(ltr)
+		errs                             = append(errsPreFlight, errsTrace...)
+	)
+	// Check successful run
+	if len(errs) != 0 {
+		failNow(t, errs...)
+	} else if optPreflight.IsEmpty() {
+		t.Errorf("Preflight missing data")
+		return
+	}
+	//
+	var (
+		preflight = optPreflight.Unwrap()
+		shard     = optTrace.Unwrap()
+	)
+	// Check matching outputs for preflight.
+	checkMatchingOutputs(t, program, out, test)
+	// Restrict shard to ensure fair comparison of just those modules in the
+	// preflight trace.
+	var filteredShard = filterPreflightTrace(program, shard)
+	// Finally, run the equality check
+	checkShardsMatch(t, test, binf.TracingProgram(), preflight, filteredShard)
+}
+
+func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
+	binf *constraints.BinaryFile[F, W], traceCfg vm.TraceConfig, tr trace.LazyTrace[F], inputs map[string]bit.Array) {
 	var (
 		tracedInputs, err = binf.TraceInputs(inputs, traceCfg)
 		// Get first shard, since ROMs are replicated across all shards.
@@ -307,12 +348,13 @@ func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test Tes
 // runTraceShapeTests checks properties of the generated trace which the
 // constraints do not: that no function call is duplicated, and that every
 // module is padded as the padding strategy requires.
-func runTraceShapeTests[F field.Element[F], W vm.Word[W]](t *testing.T, binf *constraints.BinaryFile[F, W],
-	test TestVector, padding ir.PaddingStrategy, tr trace.LazyTrace[F]) {
+func runTraceShapeTests[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
+	binf *constraints.BinaryFile[F, W], traceCfg vm.TraceConfig, tr trace.LazyTrace[F]) {
 	//
 	var (
-		tp     = binf.TracingProgram()
-		schema = binf.AirConstraints()
+		tp      = binf.TracingProgram()
+		schema  = binf.AirConstraints()
+		padding = traceCfg.PaddingStrategy()
 	)
 	//
 	errs := tr.Apply(func(_ uint, shard trace.Shard[F]) {
@@ -406,25 +448,37 @@ func checkShardsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestV
 	lhs, rhs trace.Shard[F]) {
 	for i, m := range p.Modules() {
 		var mid = uint(i)
-		checkModulesMatch(t, test, m, lhs.Module(mid), rhs.Module(mid))
+		checkModulesMatch(t, test, m, mid, lhs, rhs)
 	}
 }
 
 // Check that the relevant portions of the preflight module trace match those of the full trace exactly.
 func checkModulesMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, m vm.Module[W],
-	lhs, rhs trace.Module[F]) {
+	mid uint, l, r trace.Shard[F]) {
+	var (
+		lhs trace.Module[F]
+		rhs trace.Module[F]
+	)
+	// Initialise left-hand side
+	if mid < l.Width() {
+		lhs = l.Module(mid)
+	}
+	// Initialise right-hand side
+	if mid < r.Width() {
+		rhs = r.Module(mid)
+	}
 	// Sanity check heights
 	if lhs.Height() != rhs.Height() {
-		t.Errorf("test (%s:%d) mismatched height for module %s (was %d, expected %d)", test.filename, test.line,
+		t.Errorf("test (%s:%d) mismatched height for module \"%s\" (was %d, expected %d)", test.filename, test.line,
 			m.Name(), lhs.Height(), rhs.Height())
-	} else if lhs.Width() != rhs.Width() {
-		t.Errorf("test (%s:%d) mismatched width for module %s (was %d, expected %d)", test.filename, test.line,
-			m.Name(), lhs.Width(), rhs.Width())
 	} else if lhs.IsEmpty() || rhs.IsEmpty() {
 		// Sanity check that both modules are empty, and hence, can be ignored.
 		if lhs.IsEmpty() != rhs.IsEmpty() {
-			t.Errorf("test (%s:%d) mismatched module emptiness %s", test.filename, test.line, m.Name())
+			t.Errorf("test (%s:%d) mismatched module emptiness \"%s\"", test.filename, test.line, m.Name())
 		}
+	} else if lhs.Width() != rhs.Width() {
+		t.Errorf("test (%s:%d) mismatched width for module \"%s\" (was %d, expected %d)", test.filename, test.line,
+			m.Name(), lhs.Width(), rhs.Width())
 	} else {
 		for i := range lhs.Width() {
 			var (

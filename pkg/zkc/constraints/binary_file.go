@@ -22,6 +22,7 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
+	"github.com/LFDT-Lineth/zkc/pkg/ir/builder"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/mir"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/checker"
@@ -331,10 +332,20 @@ func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.Executi
 // NOTE: at this time, only the sharded function results in bus messages.
 // Therefore, this always generates the full trace of that function --- and
 // nothing else.
-func (p *BinaryFile[F, W]) PreFlight(input map[string]bit.Array,
+func (p *BinaryFile[F, W]) PreFlight(input map[string]bit.Array, cfg vm.TraceConfig,
 ) (output map[string]bit.Array, data util.Option[trace.Shard[F]], errs []error) {
 	// Execute preflight
-	return vm.BootAndPreFlight[vm.Uint128, F](p.ExecutionProgram(), input)
+	output, data, errs = vm.BootAndPreFlight[vm.Uint128, F](p.ExecutionProgram(), input)
+	// Apply padding
+	if len(errs) == 0 {
+		var schema = p.AirConstraints()
+		// Pad preflight trace according to given padding strategy
+		var padded = builder.PadPreflight(cfg.PaddingStrategy(), schema, data.Unwrap())
+		// Done
+		data = util.Some(padded)
+	}
+	//
+	return output, data, errs
 }
 
 // Trace generates a (lazy)) trace from the given inputs for the contraints

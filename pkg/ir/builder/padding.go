@@ -56,6 +56,46 @@ func Pad[F field.Element[F]](config Config, schema sc.Schema[F], tr trace.Shard[
 	return trace.NewShard(mods), errs
 }
 
+// PadPreflight pads a given preflight trace to ensure it matches a given
+// padding strategy.  There are some differences from padding a preflight trace
+// versus general padding.  In particular, only non-empty modules should be
+// padded --- all others should be left alone.
+func PadPreflight[F field.Element[F]](padding PaddingStrategy, schema sc.Schema[F], tr trace.Shard[F]) trace.Shard[F] {
+	var modules = tr.Modules().Collect()
+	//
+	for mid := range tr.Width() {
+		var (
+			trMod = tr.Module(mid)
+			scMod = schema.Module(mid)
+		)
+		// Ignore empty modules to ensure no padding for such modules
+		if !trMod.IsEmpty() {
+			modules[mid] = padModule(padding, mid, scMod, trMod)
+		}
+	}
+	//
+	return trace.NewShard(modules)
+}
+
+// Pad a given module according to a given padding strategy.
+func padModule[F field.Element[F]](strategy PaddingStrategy, mid uint, scMod sc.Module[F], trMod trace.Module[F],
+) trace.Module[F] {
+	var (
+		minimum = determineMinimumTraceHeight(mid, scMod)
+		data    = make([]array.Array[F], trMod.Width())
+	)
+	// Ensure minimum no smaller than trace height
+	minimum = max(trMod.Height(), minimum)
+	//
+	for i := range trMod.Width() {
+		var reg = scMod.Register(register.NewId(i))
+		// Pad data
+		data[i] = padColumn(strategy, minimum, reg, trMod.Column(i))
+	}
+	//
+	return trace.NewModule(trMod.Descriptor(), data...)
+}
+
 // padForAssignment provides padding for assignments which request them.
 func padForAssignment[F field.Element[F]](strategy PaddingStrategy, assignment sc.Assignment[F],
 	schema sc.Schema[F], tr trace.Shard[F], data []array.Array[F]) {

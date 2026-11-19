@@ -73,6 +73,11 @@ func (p *ModuleBuilder[F]) Append(row ...F) {
 	p.height++
 }
 
+// Height returns the current height of all columns in this module.
+func (p *ModuleBuilder[F]) Height() uint {
+	return p.height
+}
+
 // Width returns the number of columns in this module.
 func (p *ModuleBuilder[F]) Width() uint {
 	return uint(len(p.descriptor.Columns))
