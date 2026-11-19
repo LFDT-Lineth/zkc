@@ -98,9 +98,9 @@ func BootAndPreFlight[W Word[W], F field.Element[F]](pr Program[W], in map[strin
 		traceable bool
 	)
 	// Construct recorded, and register appropriate breakpoints.
-	recorder := NewPreFlightRecorder[W](pr)
+	recorder := NewPreFlightRecorder(pr)
 	// Run the bytecode interpreter
-	outputs, traceable, steps, errors = bootAndRun(recorder.Interpreter(), in, math.MaxUint64)
+	outputs, traceable, steps, errors = bootAndRun(pr, recorder.Interpreter(), in, math.MaxUint64)
 	// Calculate total number of interactions
 	nInteractions := recorder.CountInteractions()
 	// Log stats
@@ -537,11 +537,7 @@ func constructTraceForInterpreter[W Word[W], F Element[F], T Tracer[W, F, T]](pr
 		// Register failure handler to ensure failing traces can still be
 		// checked against constraints (i.e. to ensure they are indeed
 		// rejected).
-<<<<<<< HEAD
 		WithFailureHandler(func() { traceLine(encoding.FAIL) })
-=======
-		WithFailureHandler(func() { handler(encoding.FAIL, false) })
->>>>>>> cfd2f45a1 (fix: separate failure and breakpoint handlers)
 	//
 	return bci
 }

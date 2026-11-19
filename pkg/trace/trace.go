@@ -15,21 +15,20 @@ package trace
 import (
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
-	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 )
 
 // Future represents the (future) result of tracing a given shard, which may (or
 // may not) produce a value and can additionally produce one or more errors.
-type Future[F field.Element[F]] func() (util.Option[Shard[F]], []error)
+type Future[F any] func() (util.Option[Shard[F]], []error)
 
 // Trace represents a complete (sharded) trace.  That is, an array of shards.
-type Trace[F field.Element[F]] []Shard[F]
+type Trace[F any] []Shard[F]
 
 // LazyTrace represents a trace whose shards are loaded lazilty (i.e. on
 // demand).  The purpose of a lazy trace is to make it possible to consume (i.e.
 // process) the shards without holding all of them in memory at once.  The lazy
 // trace can be viewed as an array of "promises" or "futures".
-type LazyTrace[F field.Element[F]] struct {
+type LazyTrace[F any] struct {
 	// indicates whether or not to use parallelism
 	parallel bool
 	// array of future (or "promised") results.
@@ -37,7 +36,7 @@ type LazyTrace[F field.Element[F]] struct {
 }
 
 // NewLazyTrace constructs a lazy trace from zero or more futures.
-func NewLazyTrace[F field.Element[F]](futures ...Future[F]) LazyTrace[F] {
+func NewLazyTrace[F any](futures ...Future[F]) LazyTrace[F] {
 	return LazyTrace[F]{true, futures}
 }
 

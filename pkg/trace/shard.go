@@ -68,6 +68,17 @@ func (p Shard[F]) Modules() iter.Iterator[Module[F]] {
 	return iter.NewCastIterator[Module[F], Module[F]](it)
 }
 
+// ToLazy converts a single shard into a lazy trace via a future which simply
+// returns the shard directly.
+func (p Shard[F]) ToLazy() LazyTrace[F] {
+	// Construct future which simply returns the shard we already have.
+	var future = func() (util.Option[Shard[F]], []error) {
+		return util.Some(p), nil
+	}
+	// Done
+	return NewLazyTrace(future)
+}
+
 // Width returns the number of modules in this trace.
 func (p Shard[F]) Width() uint {
 	return uint(len(p.modules))

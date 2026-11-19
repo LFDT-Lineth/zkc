@@ -33,16 +33,13 @@ type registerView[F field.Element[F]] struct {
 }
 
 func (p *registerView[F]) Get(row uint) util.Option[big.Int] {
-	var (
-		data = p.trace.Column(p.regId.Unwrap())
-		val  big.Int
-	)
+	var data = p.trace.Column(p.regId.Unwrap())
 	// Sanity check something is there
 	if data != nil {
 		// Construct value from field element
-		val.Set(data.Get(row).BigInt())
+		var val = data.Get(row).BigInt()
 		//
-		return util.Some(val)
+		return util.Some(*val)
 	}
 	//
 	return util.None[big.Int]()

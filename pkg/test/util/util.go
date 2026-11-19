@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	cmd_util "github.com/LFDT-Lineth/zkc/pkg/cmd/zkc"
+	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/bls12_377"
@@ -287,4 +288,33 @@ func findSpuriousEntry(prog vm.Program[vm.Uint], vector TestVector) string {
 	// Should be unreachable since caller guarantees there is at least one
 	// spurious entry.
 	panic("unreachable")
+}
+
+// Check whether the given program contains at least one global function, as the
+// preflight check only makes sense in such cases.
+func preflightEnabled(p vm.Program[vm.Uint]) bool {
+	for _, m := range p.Modules() {
+		if m.IsFunction() {
+			var f = m.(*vm.Function[vm.Uint])
+			//
+			if f.Kind().IsGlobal() {
+				return true
+			}
+		}
+	}
+	//
+	return false
+}
+
+// Filter a given trace to retain only those modules relevant for the preflight trace.
+func filterPreflightTrace[W vm.Word[W], F field.Element[F]](p vm.Program[W], shard trace.Shard[F]) trace.Shard[F] {
+	return trace.FilterShard(shard, func(mid uint) bool {
+		if mid >= p.Width() {
+			return false
+		} else if fn, ok := p.Module(uint16(mid)).(*vm.Function[W]); ok {
+			return fn.Kind().IsGlobal()
+		}
+		//
+		return false
+	})
 }

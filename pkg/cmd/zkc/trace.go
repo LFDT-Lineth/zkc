@@ -137,9 +137,9 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 	if preflight {
 		var maybeShard util.Option[trace.Shard[F]]
 		// Perform preflight tracing
-		outputs, maybeShard, errors = binfile.PreFlight(input)
+		outputs, maybeShard, errors = binfile.PreFlight(input, traceConfig)
 		// Convert shard into lazy trace
-		maybeTr = maybeShard.Map(toLazyTrace)
+		maybeTr = maybeShard.Map(trace.Shard[F].ToLazy)
 	} else {
 		// Always trace (no fast mode).  The raw (row-major) trace is retained for
 		// statistics, since it carries the original register/limb structure.
@@ -271,15 +271,6 @@ func collectShards[F field.Element[F]](tr trace.LazyTrace[F]) []trace.Shard[F] {
 	handleErrors(errors)
 	//
 	return shards
-}
-
-func toLazyTrace[F field.Element[F]](shard trace.Shard[F]) trace.LazyTrace[F] {
-	// Construct future which simply returns the shard we already have.
-	var future = func() (util.Option[trace.Shard[F]], []error) {
-		return util.Some(shard), nil
-	}
-	// Done
-	return trace.NewLazyTrace(future)
 }
 
 func handleErrors(errors []error) {

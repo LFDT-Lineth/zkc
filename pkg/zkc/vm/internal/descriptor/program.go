@@ -182,6 +182,11 @@ func (p *Program[W]) Modules() []Module[W] {
 	return p.modules
 }
 
+// Width returns the number of modules in this program.
+func (p *Program[W]) Width() uint {
+	return uint(len(p.modules))
+}
+
 // Inputs returns the set of declared input memories
 func (p *Program[W]) Inputs() iter.Iterator[Memory[W]] {
 	var inputs []Memory[W]
