@@ -53,7 +53,7 @@ func BootAndDebug[W Word[W]](program Program[W], in map[string]bit.Array, observ
 		// on a machine failure.
 		WithFailureHandler(func() { handler(encoding.FAIL, false) })
 	// Boot and execute to completion.
-	_, _, errs := BootAndExecute(bci, in, math.MaxUint)
+	_, _, errs := BootAndExecute(program, bci, in, math.MaxUint)
 	//
 	return errs
 }

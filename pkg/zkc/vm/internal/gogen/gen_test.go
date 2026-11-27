@@ -986,26 +986,25 @@ func referenceRun(t *testing.T, p vm.Program[vm.Uint], in map[string]bit.Array) 
 }
 
 // referenceExec is as referenceRun, but returns the error arising (if any).
-func referenceExec(t *testing.T, p vm.Program[vm.Uint], in map[string]bit.Array) (map[string]bit.Array, error) {
+func referenceExec[W vm.Word[W]](t *testing.T, p vm.Program[W], in map[string]bit.Array) (map[string]bit.Array, error) {
 	t.Helper()
 
 	var (
 		interpreter  = vm.NewBytecodeInterpreter(p)
-		inputs, errs = vm.DecodeInputs(interpreter, in)
+		inputs, errs = vm.DecodeInputs(p, in)
+		output       map[string]bit.Array
 	)
 	if len(errs) > 0 {
 		t.Fatalf("decode inputs: %v", errs)
-	}
-
-	if err := interpreter.Boot("main", inputs); err != nil {
+	} else if err := interpreter.Boot("main", inputs); err != nil {
+		return nil, err
+	} else if _, err = vm.ExecuteAll(interpreter, 1<<20); err != nil {
 		return nil, err
 	}
-
-	if _, err := vm.ExecuteAll(interpreter, 1<<20); err != nil {
-		return nil, err
-	}
-
-	return vm.EncodeOutputs(interpreter), nil
+	// Encode outputs accordingly
+	output, errs = vm.EncodeOutputs(p, interpreter.Outputs())
+	// Done
+	return output, errors.Join(errs...)
 }
 
 // encodeInputs packs cell-valued inputs into the byte form the harness reads,

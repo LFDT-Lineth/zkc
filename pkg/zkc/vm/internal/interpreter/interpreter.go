@@ -21,7 +21,6 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/heap"
-	"github.com/LFDT-Lineth/zkc/pkg/util/collection/iter"
 	zkc_util "github.com/LFDT-Lineth/zkc/pkg/zkc/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/checkpoint"
@@ -341,30 +340,19 @@ func (p *Interpreter[W]) Reset(fid uint16) {
 	p.cache.Reset()
 }
 
-// Inputs implementation of Core interface.  The inputs are the non-static
-// read-only memories, i.e. those whose contents are supplied to Boot.
-func (p *Interpreter[W]) Inputs() iter.Iterator[InputOutput[W]] {
-	var inputs []InputOutput[W]
-	//
-	for i := range p.roms {
-		if !p.roms[i].Descriptor().IsStatic() {
-			inputs = append(inputs, &p.roms[i])
-		}
-	}
-	//
-	return iter.NewArrayIterator(inputs)
-}
-
-// Outputs implementation of Core interface.  The outputs are the write-once
-// memories, whose contents are populated as the program executes.
-func (p *Interpreter[W]) Outputs() iter.Iterator[InputOutput[W]] {
-	var outputs = make([]InputOutput[W], len(p.woms))
+// Outputs implementation of Core interface, which extracts the raw outputs from
+// this interpreter.  The outputs are the write-once memories, whose contents
+// are populated as the program executes.
+func (p *Interpreter[W]) Outputs() map[string][]W {
+	var output = make(map[string][]W)
 	//
 	for i := range p.woms {
-		outputs[i] = &p.woms[i]
+		var out = &p.woms[i]
+		//
+		output[out.Descriptor().Name()] = out.Contents()
 	}
 	//
-	return iter.NewArrayIterator(outputs)
+	return output
 }
 
 // CheckPoint relevant state of the interpreter, such that execution can be

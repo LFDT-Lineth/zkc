@@ -61,6 +61,13 @@ func NewModule[F field.Element[F]](descriptor ModuleDescriptor, data ...array.Ar
 	return Module[F]{height, descriptor, data}
 }
 
+// IsEmpty checks whether this is an "empty" module.  Empty modules can arise,
+// for example, after filtering where they indicate a "module that was filtered
+// out".  An empty module has a valid descriptor, but no column data.
+func (p Module[F]) IsEmpty() bool {
+	return p.height == 0 && p.columns == nil
+}
+
 // Expand a given column in this module
 func (p Module[F]) Expand(col uint, data array.Array[F]) Module[F] {
 	var (
@@ -108,7 +115,8 @@ func (p Module[F]) Descriptor() ModuleDescriptor {
 	return p.descriptor
 }
 
-// Column returns the data for the column at the given index.
+// Column returns the data for the column at the given index.  NOTE: this will
+// panic if IsEmpty() holds, as an empty module has no columns.
 func (p Module[F]) Column(index uint) array.Array[F] {
 	return p.columns[index]
 }

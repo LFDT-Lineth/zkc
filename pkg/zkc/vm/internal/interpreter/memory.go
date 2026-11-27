@@ -69,19 +69,6 @@ type ReadWriteMemory[W word.Word[W]] interface {
 	AccessLog() []AccessData[W]
 }
 
-// InputOutput identifies memory used to represent inputs or outputs.  The main
-// purpose of this is to enable inspection of said memory to ensure e.g. the
-// correct outputs are produced.
-type InputOutput[W word.Word[W]] interface {
-	// Contents returns the contents of this memory as an array.
-	Contents() []W
-	// Descriptor defines the layout (a.k.a. the geometry) of this memory
-	Descriptor() *descriptor.Memory[W]
-	// Initialise this memory with the given contents.  This will overwrite any
-	// existing contents.
-	Initialise(contents []W)
-}
-
 // Pack a given set of words into a given set of bytes, according to a given set
 // of descriptors.  Cells map onto registers in a round-robin fashion (i.e. cell
 // i is described by regs[i % len(regs)]), matching the flat layout of both
