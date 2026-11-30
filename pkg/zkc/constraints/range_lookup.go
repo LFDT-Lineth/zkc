@@ -104,11 +104,10 @@ func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[
 //     smallRangeCheck).
 //   - width <= maxStaticWidth: a lookup into the static $range_un table
 //     enumerating every value of that width.
-//   - width > maxStaticWidth: a lookup into the recursive $range_un module (see
-//     rangeModule).
+//   - width > maxStaticWidth: a lookup into the recursive $range_un module.
 //
 // In both lookups, the source is unfiltered: it ranges over every row, since
-// each row holds a value which must be in range (padding rows hold zero).
+// each row holds a value which must be in range.
 func (p *constraintTranslator[W, F]) addRangeProof(mod *schema.Table[F], ctx schema.ModuleId,
 	regId register.Id, width uint) {
 	//
@@ -126,13 +125,7 @@ func (p *constraintTranslator[W, F]) addRangeProof(mod *schema.Table[F], ctx sch
 }
 
 // addRangeLookup emits a lookup asserting that the (single) register of a given
-// source vector fits within a given bit width, on those rows the vector
-// selects.  The target is the value column of the range module for that width:
-// a static table when the width is at most maxStaticWidth, and a recursive
-// range module otherwise.  A static table holds every value of its width,
-// whereas a recursive range module holds only the values looked up in it.
-// Hence, in the latter case, the source is registered with the module so that
-// its values are included when the trace is expanded.
+// source vector fits within a given bit width.
 func (p *constraintTranslator[W, F]) addRangeLookup(mod *schema.Table[F], handle string,
 	source mir.LookupVector, width uint) {
 	//
@@ -146,6 +139,7 @@ func (p *constraintTranslator[W, F]) addRangeLookup(mod *schema.Table[F], handle
 		target = constraint.UnfilteredVector(table.module, table.value)
 	} else {
 		module := p.rangeModule(width)
+		// Note: this is feeding the target module during trace expansion.
 		module.decomposition.AddSource(register.NewRef(source.Module, source.Registers[0]), source.Selector)
 		//
 		target = constraint.UnfilteredVector(module.id, rangeValueId)

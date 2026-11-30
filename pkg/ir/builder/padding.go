@@ -73,21 +73,19 @@ func paddingMapFn[F field.Element[F]](config Config, schema sc.Schema[F], mods [
 			return trCol
 		}
 		//
-		return trCol.Pad(frontPadding(config, minimums[mid], mods[mid].Height()), scCol.Padding())
+		var (
+			height = mods[mid].Height()
+			// calculate target height, whilst ensuring minimum enforced.
+			target = config.Padding(max(minimums[mid], height), 1)
+			front  uint
+		)
+		// Only pad when the module falls short of its target.
+		if target > height {
+			front = target - height
+		}
+		//
+		return trCol.Pad(front, scCol.Padding())
 	}
-}
-
-// frontPadding determines how many rows of front padding a module of the given
-// height requires, given the minimum height permitted for it.
-func frontPadding(config Config, minimum, height uint) uint {
-	// calculate taget height, whilst ensuring minimum enforced.
-	var target = config.Padding(max(minimum, height), 1)
-	// Only pad when the module falls short of its target.
-	if target > height {
-		return target - height
-	}
-	//
-	return 0
 }
 
 // Determine the minimum trace height for each module in the given schema.  The

@@ -57,8 +57,10 @@ var (
 // counterpart in the program and is not traced.  Instead, its rows are computed
 // during trace expansion from the columns looked up in it (see
 // rangeDecomposition).  It is nevertheless padded as any other module is, per
-// the padding strategy in use (see ir.TraceBuilder.WithComputedPadding).  A
-// padding row holds zero in every column, which is a valid decomposition.
+// the padding strategy in use.  This happens once it has been filled (see
+// vm.TraceBuilder).  A padding row holds zero in every column, which is a valid
+// decomposition provided zero is in range for both halves (see
+// rangeDecomposition).
 type rangeModule[F field.Element[F]] struct {
 	id            schema.ModuleId
 	table         *schema.Table[F]
@@ -178,6 +180,12 @@ type rangeSource struct {
 // value has no valid decomposition, hence leaving it out ensures the lookup of
 // the offending column fails.  This is how, for example, a failing cast is
 // rejected.
+//
+// Zero is always included, whether or not a source column holds it.  This is
+// because a recursive range module is padded after it is filled, and the
+// halves of its padding rows (which are zero) are looked up in the range
+// modules of the halves.  Those modules may have been filled already by then
+// and, hence, must hold zero regardless.
 type rangeDecomposition[F field.Element[F]] struct {
 	// Widths of the low and high halves.
 	loWidth, hiWidth uint
@@ -194,7 +202,12 @@ func (p *rangeDecomposition[F]) AddSource(column register.Ref, selector util.Opt
 
 // Compute implementation for the schema.Assignment interface.
 func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) ([]array.Array[F], error) {
-	var rows = newRangeRows[F](p.loWidth, p.hiWidth)
+	var (
+		rows = newRangeRows[F](p.loWidth, p.hiWidth)
+		zero F
+	)
+	// Zero is always included (see above).
+	rows.add(zero)
 	//
 	for _, src := range p.sources {
 		var (

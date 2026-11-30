@@ -1,0 +1,13 @@
+pub input data(address:u8) -> (word:u16)
+
+// A register too wide for a static range table (depending on the field) which
+// holds a single value on the rows executed.  Since main spans three lines, it
+// is padded with rows on which that register holds zero.  Hence, the recursive
+// range module must hold zero as well as the value itself.
+fn main() {
+    var PC:u2 = 0
+    var wide_column:u24 = (data[0] as u24) - 1
+
+    PC = 1
+    PC = 2
+}
