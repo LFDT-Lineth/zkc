@@ -19,6 +19,15 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
+// // ShardingStrategy2 is used to configure parallel tracing.
+// type ShardingStrategy2 interface {
+// 	// Function around which sharding pivots.  That is, the function for which
+// 	// checkpoints are made.
+// 	Pivot() string
+// 	// Record that an execution of the pivot function has occurred
+// 	Tick() bool
+// }
+
 // ShardingStrategy is used to configure parallel tracing.
 type ShardingStrategy struct {
 	// Function around which sharding pivots.  That is, the function for which

@@ -118,6 +118,32 @@ func (p *CheckPoint) Unmarshal(bytes []byte) error {
 	return nil
 }
 
+// Marshal a stepped checkpoint into a given array of bytes, as readable by
+// Unmarshal. This is essentially a thin wrapped artound Checkpoint.Marshal.
+func (p SteppedCheckPoint) Marshal() []byte {
+	var bytes = p.CheckPoint.Marshal()
+	// Done
+	return binary.BigEndian.AppendUint64(bytes, p.Steps)
+}
+
+// Unmarshal a stepped checkpoint from a given array of bytes, as produced by
+// Marshal. This is essentially a thin wrapped artound Checkpoint.Unmarshal.
+func (p *SteppedCheckPoint) Unmarshal(bytes []byte) error {
+	var (
+		n = len(bytes)
+	)
+	//
+	if n < 8 {
+		return fmt.Errorf("%w: unsufficient bytes (%d)", ErrMalformed, n)
+	} else if err := p.CheckPoint.Unmarshal(bytes[0 : n-8]); err != nil {
+		return err
+	}
+	// Read off step count
+	p.Steps = binary.BigEndian.Uint64(bytes[n-8:])
+	//
+	return nil
+}
+
 func unmarshalMemories(d *bytedec.Decoder) ([]Memory, error) {
 	n, err := d.Count(memoryHeaderSize)
 	//

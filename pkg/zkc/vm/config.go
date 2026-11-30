@@ -36,11 +36,11 @@ type CheckPointer struct {
 	// Checkpoint handler is triggered on every checkpoint generated, as they
 	// are generated.  Thus, some checkpoints will be generated even if
 	// execution eventually leads to a failure.
-	checkpoint func(checkpoint.CheckPoint)
+	checkpoint func(uint64, checkpoint.CheckPoint)
 }
 
 // NewCheckPointer associates a checkpointing function with a given sharding strategy.
-func NewCheckPointer(strategy ShardingStrategy, handler func(checkpoint.CheckPoint)) CheckPointer {
+func NewCheckPointer(strategy ShardingStrategy, handler func(uint64, checkpoint.CheckPoint)) CheckPointer {
 	return CheckPointer{strategy, handler}
 }
 

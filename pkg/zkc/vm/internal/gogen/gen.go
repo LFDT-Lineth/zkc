@@ -953,17 +953,19 @@ func packetHeaderLiteral(kind byte) string {
 	return fmt.Sprintf("%d%s", kind, strings.Repeat(", 0", packetHeaderSize-1))
 }
 
-// emitCheckpointWriter emits writeCheckpoint(fid, args), which serialises the
-// current machine state in the binary format decoded by checkpoint.Unmarshal
-// (see checkpoint/encoding.go) and writes it to stdout: as a checkpoint packet
-// (see writePacket), or as a single JSON line of the form {"$":"0x…"} under the
-// JSON interchange.  The caller supplies the identifier of the function being
-// entered along with its arguments, already packed as per interpreter.Pack
-// (see emitCheckpointArgs).  As with interpreter.Checkpoint, every non-static
-// memory is included in module order (Restore relies on this), with page
-// contents packed likewise (a fixed number of bytes per cell).  The generated
-// program tracks no clock per memory: the clock recorded for a memory is
-// instead recovered as its largest row stamp (see maxStampInPage below).
+// emitCheckpointWriter emits writeCheckpoint(fid, args, steps), which
+// serialises the current machine state in the binary format decoded by
+// checkpoint.SteppedCheckPoint.Unmarshal (see checkpoint/encoding.go) and
+// writes it to stdout: as a checkpoint packet (see writePacket), or as a single
+// JSON line of the form {"$":"0x…"} under the JSON interchange.  The caller
+// supplies the identifier of the function being entered along with its
+// arguments, already packed as per interpreter.Pack (see emitCheckpointArgs),
+// and the number of entries to the shard function since the previous
+// checkpoint (see BootAndCheckpoint).  As with interpreter.Checkpoint, every
+// non-static memory is included in module order (Restore relies on this), with
+// page contents packed likewise (a fixed number of bytes per cell).  The
+// generated program tracks no clock per memory: the clock recorded for a memory
+// is instead recovered as its largest row stamp (see maxStampInPage below).
 //
 // A checkpoint of a large memory runs to tens of megabytes, so the buffer is
 // package-level and reused: after the first checkpoint, no allocation is made
@@ -973,7 +975,7 @@ func (g *generator) emitCheckpointWriter(c *code) error {
 	c.commentf("buffer reused across checkpoints")
 	c.line("var checkpointBuffer []byte")
 	c.line("")
-	c.line("func writeCheckpoint(fid uint16, args []byte) {")
+	c.line("func writeCheckpoint(fid uint16, args []byte, steps uint64) {")
 	//
 	if g.config.Json {
 		c.commentf("reset buffer")
@@ -990,6 +992,9 @@ func (g *generator) emitCheckpointWriter(c *code) error {
 	c.line("buf = append(buf, args...)")
 	//
 	g.emitCheckpointWriterMemories(c)
+	//
+	c.commentf("steps since previous checkpoint")
+	c.line("buf = binary.BigEndian.AppendUint64(buf, steps)")
 	//
 	if g.config.Json {
 		c.commentf("write JSON line to stdout")
@@ -1048,13 +1053,13 @@ func (g *generator) emitCheckpointArgs(c *code, fn *descFunction) error {
 
 // emitBootCheckpoint emits the initial checkpoint written by main() before
 // execution begins, mirroring BootAndCheckpoint: it records the boot frame
-// (main).  The trace builder relies on this being the first checkpoint, as the
-// first shard is traced from boot.
+// (main) after zero steps.  The trace builder relies on this being the first
+// checkpoint, as the first shard is traced from boot.
 func (g *generator) emitBootCheckpoint(c *code) {
 	var mid, _ = g.program.HasModule("main")
 	//
 	c.commentf("boot checkpoint (main has no arguments, hence nil)")
-	c.linef("writeCheckpoint(%d, nil)", mid)
+	c.linef("writeCheckpoint(%d, nil, 0)", mid)
 }
 
 func (g *generator) emitCheckpointWriterMemories(c *code) {
@@ -1425,7 +1430,11 @@ func (g *generator) emitFunctionBody(c *code, id uint, fn *descFunction, cfg Con
 				return err
 			}
 			//
-			c.linef("writeCheckpoint(%d, args)", id)
+			// The clock fires on (and is reset at) every ShardSteps-th entry.
+			// Hence, that is exactly the number of entries since the previous
+			// checkpoint (including this one), as counted by
+			// BootAndCheckpoint.
+			c.linef("writeCheckpoint(%d, args, %d)", id, strategy.ShardSteps)
 			c.linef("}")
 		}
 	}

@@ -13,6 +13,8 @@
 package vm
 
 import (
+	"math"
+
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
@@ -121,10 +123,16 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceUnsharded(inputs map[string]bit.Ar
 func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array,
 ) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
 	var (
-		checkpoints []CheckPoint
+		shards []ShardDescriptor
 		//
-		strategy = NewCheckPointer(p.config.shardingStrategy.Unwrap(), func(cp CheckPoint) {
-			checkpoints = append(checkpoints, cp)
+		strategy = NewCheckPointer(p.config.shardingStrategy.Unwrap(), func(steps uint64, cp CheckPoint) {
+			var n = len(shards)
+			// Update count for previous shard
+			if n > 0 {
+				shards[n-1].Steps = steps
+			}
+			// Construct shard with default number of steps
+			shards = append(shards, ShardDescriptor{CheckPoint: cp, Steps: math.MaxUint64})
 		})
 		//
 		futures   []trace.Future[F]
@@ -143,43 +151,42 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array
 		return outputs, util.None[trace.LazyTrace[F]](), errors
 	}
 	// Perform tracing in parallel (or sequentially)
-	futures = p.traceCheckPoints(checkpoints, indexOutputs(p.tracingProgram, outputs))
+	futures = p.traceCheckPoints(shards, indexOutputs(p.tracingProgram, outputs))
 	// Done
 	return outputs, util.Some(trace.NewLazyTrace(futures...)), errors
 }
 
-func (p TraceBuilder[W, F, T, E]) traceCheckPoints(checkpoints []CheckPoint, outputs [][]byte,
+func (p TraceBuilder[W, F, T, E]) traceCheckPoints(shards []ShardDescriptor, outputs [][]byte,
 ) (jobs []trace.Future[F]) {
 	var (
-		strategy = p.config.shardingStrategy.Unwrap()
-		//
-		futures = make([]trace.Future[F], len(checkpoints))
+		shardFn = p.config.shardingStrategy.Unwrap().ShardFunction
+		futures = make([]trace.Future[F], len(shards))
 	)
 	//
-	for i, cp := range checkpoints {
+	for i, shard := range shards {
 		// Construct ith tracing future
 		futures[i] = func() (util.Option[Shard[F]], []error) {
-			var steps = strategy.ShardSteps
+			var shardSteps = shard.Steps
 			// Increment steps for all except first shard to account for the
 			// fact that restoring at the exact point the breakpoint was
 			// triggered will naturally trigger it again.
 			if i != 0 {
-				steps++
+				shardSteps++
 			}
 			// Replicate outputs
-			replicateOutputs(cp, outputs)
+			replicateOutputs(shard.CheckPoint, outputs)
 			// Trace ith shard
-			steps, oshard, errs1 := RestoreAndTraceFor[W, F, T](p.tracingProgram, cp, strategy.ShardFunction, steps)
+			shardSteps, oshard, errs1 := RestoreAndTraceFor[W, F, T](p.tracingProgram, shard.CheckPoint, shardFn, shardSteps)
 			// Sanity check what happened
 			if oshard.IsEmpty() {
 				// Log failure
-				log.Error("[SHARD ", i, "] tracing failed (", steps, " steps)")
+				log.Error("[SHARD ", i, "] tracing failed (", shardSteps, " steps)")
 				return util.None[Shard[F]](), errs1
 			}
 			// Perform trace expansion
 			shard, errs2 := p.builder.BuildShard(p.constraints, oshard.Unwrap())
 			// Log stats
-			log.Debug("[SHARD ", i, "] traced execution (", steps, " steps)")
+			log.Debug("[SHARD ", i, "] traced execution (", shardSteps, " steps)")
 			// Done
 			return util.Some(shard), append(errs1, errs2...)
 		}
