@@ -19,6 +19,7 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir/mir"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/lookup"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/vanishing"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
@@ -130,7 +131,7 @@ func (p *constraintTranslator[W, F]) addRangeProof(mod *schema.Table[F], ctx sch
 		return
 	}
 	//
-	p.addRangeLookup(mod, handle, lookup.UnfilteredVector(ctx, regId), width)
+	p.addRangeLookup(mod, handle, constraint.UnfilteredVector(ctx, regId), width)
 }
 
 // addRangeLookup emits a lookup asserting that the (single) register of a given
@@ -151,12 +152,12 @@ func (p *constraintTranslator[W, F]) addRangeLookup(mod *schema.Table[F], handle
 		// a width <= maxStaticWidth must always have a static table.
 		util.Assert(ok, "missing static range table for width %d", width)
 		//
-		target = lookup.UnfilteredVector(table.module, table.value)
+		target = constraint.UnfilteredVector(table.module, table.value)
 	} else {
 		module := p.rangeModule(width)
 		module.decomposition.AddSource(register.NewRef(source.Module, source.Registers[0]), source.Selector)
 		//
-		target = lookup.UnfilteredVector(module.id, rangeValueId)
+		target = constraint.UnfilteredVector(module.id, rangeValueId)
 	}
 	//
 	mod.AddConstraints(lookup.NewConstraint[F](handle,
@@ -204,7 +205,7 @@ func (p *constraintTranslator[W, F]) emitCastCheck(mod *schema.Table[F], ctx sch
 		return
 	}
 	// Source: the cast's target on the rows executing the cast.
-	p.addRangeLookup(mod, handle, lookup.FilteredVector(ctx, srcSelector, regId), width)
+	p.addRangeLookup(mod, handle, constraint.FilteredVector(ctx, srcSelector, regId), width)
 }
 
 // isWrittenFrom determines whether the given register may be written by the
