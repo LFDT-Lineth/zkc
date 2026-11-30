@@ -49,8 +49,7 @@ type rangeTable struct {
 // present in the machine.  A static $range_un table fully enumerates the values
 // of an n-bit register and is generated for exactly the widths
 // n <= maxStaticWidth; wider registers are range-checked by a recursive range
-// module (see addRangeProofConstraints), so only the static tables are
-// collected here.
+// module (see rangeModule), so only the static tables are collected here.
 func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], maxStaticWidth uint,
 ) map[uint]rangeTable {
 	//
@@ -76,18 +75,11 @@ func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], m
 	return tables
 }
 
-// addRangeProofConstraints emits, for every register of the given module whose
-// width is covered by a static range table, an unfiltered lookup asserting the
-// register's value lies in that table — i.e. it fits within its declared bit
-// width.  Both sides are unfiltered: the source ranges over every row (each row
-// holds a value which must be in range) and the target over the whole enumeration.
-//
-// Registers wider than maxStaticWidth have no static table, and are
-// range-checked by the recursive range module of their width instead.  For a
-// function, AddRangeChecks has already inserted a call into that module, which
-// addLookups lowers into a lookup.  A memory has no bytecode to host such a
-// call, so its wide registers are looked up here (see addRecursiveRangeLookup).
-// Native (field-element) registers are not range-checked at all.
+// addRangeProofConstraints range-proves every register of the given module,
+// i.e. asserts that its value fits within its declared bit width on every row
+// (see addRangeProof).  Native (field-element) registers are not range-checked
+// at all, and nor are those registers of a function which ReduceRangeChecks has
+// determined to be in range by construction.
 //
 // Zero-width registers (e.g. the shared zero register used to pad lookups
 // against wider memories / callees) are constrained to be exactly zero.  This
@@ -97,9 +89,6 @@ func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], m
 // thereby bypass the implied range check on the narrower side of the lookup.
 func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[F], ctx schema.ModuleId,
 	regs ...vm.Register[W]) {
-	// A schema module is translated from the program module of the same
-	// identifier, which tells us whether this is a memory.
-	_, isMemory := p.program.Module(util.Cast[uint16](ctx)).(*vm.Memory[W])
 	// TODO: lots of perf possible here, see
 	// https://github.com/LFDT-Lineth/zkc/issues/1907
 	for i, reg := range mod.Registers() {
@@ -111,69 +100,64 @@ func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[
 			// ($ret, IS_PC, etc). We may skip only the first ones, but will always range-checked the later.
 			continue
 		}
-		// Registers of width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK are not
-		// range-checked with a lookup to a static table, but with a vanishing
-		// constraint (see smallRangeCheck).
-		if reg.Width() <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK {
-			regId := register.NewId(uint(i))
-			handle := fmt.Sprintf("range_u%d_%d", reg.Width(), regId.Unwrap())
-			r := mirc.Variable[F](regId, reg.Width(), 0)
-			mod.AddConstraints(vanishing.NewConstraint(handle, ctx, util.None[int](),
-				smallRangeCheck(r, reg.Width()).AsLogical()))
-
-			continue
-		}
-		// Registers wider than maxStaticWidth have no static table.
-		if reg.Width() > p.maxStaticWidth {
-			// Those of a function are range-checked recursively via a call
-			// lookup that has been inserted in the vm previously.  Those of a
-			// memory have no such call, so need a dedicated lookup.
-			if isMemory {
-				p.addRecursiveRangeLookup(mod, ctx, register.NewId(uint(i)), reg.Width())
-			}
-			//
-			continue
-		}
-		// a width <= maxStaticWidth must always have a static table.
-		table, ok := p.rangeTables[reg.Width()]
-		util.Assert(ok, "missing static range table for width %d", reg.Width())
 		//
-		var (
-			regId  = register.NewId(uint(i))
-			handle = fmt.Sprintf("range_u%d_%d", reg.Width(), regId.Unwrap())
-			// Source: the register's value on the current row.
-			source = lookup.UnfilteredVector(ctx, regId)
-			// Target: the enumerated value column of the matching $range_un table.
-			target = lookup.UnfilteredVector(table.module, table.value)
-		)
-		//
-		mod.AddConstraints(lookup.NewConstraint[F](handle,
-			[]mir.LookupVector{target}, []mir.LookupVector{source}))
+		p.addRangeProof(mod, ctx, register.NewId(uint(i)), reg.Width())
 	}
 }
 
-// addRecursiveRangeLookup emits a lookup to the range_u$width module.
-// The source is unfiltered, so the padding rows of the memory are checked as well.
-// The values held by its registers are instead added when the trace of the memory is built,
-// as we can't add a proper vm call to the range module from a memory.
-func (p *constraintTranslator[W, F]) addRecursiveRangeLookup(mod *schema.Table[F], ctx schema.ModuleId,
+// addRangeProof asserts that a given register of a given module fits within a
+// given bit width on every row.  Three cases arise:
+//
+//   - width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK: a vanishing constraint (see
+//     smallRangeCheck).
+//   - width <= maxStaticWidth: a lookup into the static $range_un table
+//     enumerating every value of that width.
+//   - width > maxStaticWidth: a lookup into the recursive $range_un module (see
+//     rangeModule).
+//
+// In both lookups, the source is unfiltered: it ranges over every row, since
+// each row holds a value which must be in range (padding rows hold zero).
+func (p *constraintTranslator[W, F]) addRangeProof(mod *schema.Table[F], ctx schema.ModuleId,
 	regId register.Id, width uint) {
 	//
-	fn, ok := p.rangeFunctions[width]
-	// Sanity check a recursive range module was generated for this width.
-	util.Assert(ok, "missing recursive range module for width %d", width)
+	var handle = fmt.Sprintf("range_u%d_%d", width, regId.Unwrap())
 	//
-	var (
-		callee = p.program.Module(fn.Module).(*vm.Function[W])
-		handle = fmt.Sprintf("range_u%d_%d", width, regId.Unwrap())
-		// $ret is allocated immediately after the callee's registers (see
-		// translateFunction).
-		retId = register.NewId(uint(len(callee.Registers())))
-		// Source: the register's value on the current row.
-		source = lookup.UnfilteredVector(ctx, regId)
-		// Target: the values checked by the matching $range_un function.
-		target = lookup.FilteredVector(uint(fn.Module), retId, register.NewId(uint(fn.Value)))
-	)
+	if width <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK {
+		r := mirc.Variable[F](regId, width, 0)
+		mod.AddConstraints(vanishing.NewConstraint(handle, ctx, util.None[int](),
+			smallRangeCheck(r, width).AsLogical()))
+		//
+		return
+	}
+	//
+	p.addRangeLookup(mod, handle, lookup.UnfilteredVector(ctx, regId), width)
+}
+
+// addRangeLookup emits a lookup asserting that the (single) register of a given
+// source vector fits within a given bit width, on those rows the vector
+// selects.  The target is the value column of the range module for that width:
+// a static table when the width is at most maxStaticWidth, and a recursive
+// range module otherwise.  A static table holds every value of its width,
+// whereas a recursive range module holds only the values looked up in it.
+// Hence, in the latter case, the source is registered with the module so that
+// its values are included when the trace is expanded.
+func (p *constraintTranslator[W, F]) addRangeLookup(mod *schema.Table[F], handle string,
+	source mir.LookupVector, width uint) {
+	//
+	var target mir.LookupVector
+	//
+	if width <= p.maxStaticWidth {
+		table, ok := p.rangeTables[width]
+		// a width <= maxStaticWidth must always have a static table.
+		util.Assert(ok, "missing static range table for width %d", width)
+		//
+		target = lookup.UnfilteredVector(table.module, table.value)
+	} else {
+		module := p.rangeModule(width)
+		module.decomposition.AddSource(register.NewRef(source.Module, source.Registers[0]), source.Selector)
+		//
+		target = lookup.UnfilteredVector(module.id, rangeValueId)
+	}
 	//
 	mod.AddConstraints(lookup.NewConstraint[F](handle,
 		[]mir.LookupVector{target}, []mir.LookupVector{source}))
@@ -189,15 +173,14 @@ func (p *constraintTranslator[W, F]) addRecursiveRangeLookup(mod *schema.Table[F
 //     "sel != 0 ==> poly_N(r) == 0" (see smallRangeCheck).
 //   - N <= maxStaticWidth: a lookup of r (filtered by sel) into the static
 //     $range_uN table.
-//   - N > maxStaticWidth: nothing to do here, as AddRangeChecks has already
-//     inserted a call "$range_uN(r)" after the cast (on the same path), which is
-//     lowered into a call lookup gated likewise.
+//   - N > maxStaticWidth: a lookup of r (filtered by sel) into the recursive
+//     $range_uN module (see rangeModule).  Only values fitting within N bits are
+//     ever included in that module, hence the lookup fails for a failing cast.
 //
 // In all cases, r is read on the cast's row, where its column holds the value
 // cast.  This is because r is never written at or after the cast on that row:
 // where it would be (e.g. by the call in "x = f(x as u8)"), FlattenLookupAccess
-// has already replaced it with a snapshot.  This applies equally to the call
-// "$range_uN(r)" following a wide cast, which reads the same column.
+// has already replaced it with a snapshot.
 func (p *constraintTranslator[W, F]) emitCastCheck(mod *schema.Table[F], ctx schema.ModuleId, pc, cc uint,
 	vec vm.BytecodeVector[W], cast *vm.BytecodeCheckCast[W], srcSelector register.Id) {
 	var (
@@ -209,11 +192,7 @@ func (p *constraintTranslator[W, F]) emitCastCheck(mod *schema.Table[F], ctx sch
 	util.Assert(!isWrittenFrom(vec, cc, cast.Target),
 		"cast target %d written at or after the cast on the same row", cast.Target)
 	//
-	switch {
-	case width > p.maxStaticWidth:
-		// Range-checked via the call to $range_uN following the cast.
-		return
-	case width <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK:
+	if width <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK {
 		var (
 			sel = mirc.Variable[F](srcSelector, 1, 0)
 			r   = mirc.Variable[F](regId, mod.Registers()[regId.Unwrap()].Width(), 0)
@@ -221,21 +200,11 @@ func (p *constraintTranslator[W, F]) emitCastCheck(mod *schema.Table[F], ctx sch
 		//
 		mod.AddConstraints(vanishing.NewConstraint(handle, ctx, util.None[int](),
 			mirc.If(sel.NotEquals(mirc.Number[F](0)), smallRangeCheck(r, width)).AsLogical()))
-	default:
-		table, ok := p.rangeTables[width]
-		// Sanity check a static table was generated for this width.
-		util.Assert(ok, "missing static range table for cast to u%d", width)
 		//
-		var (
-			// Source: the cast's target on the rows executing the cast.
-			source = lookup.FilteredVector(ctx, srcSelector, regId)
-			// Target: the enumerated value column of the matching $range_un table.
-			target = lookup.UnfilteredVector(table.module, table.value)
-		)
-		//
-		mod.AddConstraints(lookup.NewConstraint[F](handle,
-			[]mir.LookupVector{target}, []mir.LookupVector{source}))
+		return
 	}
+	// Source: the cast's target on the rows executing the cast.
+	p.addRangeLookup(mod, handle, lookup.FilteredVector(ctx, srcSelector, regId), width)
 }
 
 // isWrittenFrom determines whether the given register may be written by the

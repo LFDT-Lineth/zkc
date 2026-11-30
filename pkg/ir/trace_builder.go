@@ -44,12 +44,16 @@ type TraceBuilder[F field.Element[F]] struct {
 	parallel bool
 	// Specify the maximum size of any dispatched batch.
 	batchSize uint
+	// Determines whether modules which are entirely computed (i.e. have no
+	// columns in the trace given and, hence, are only populated by trace
+	// expansion) are padded as any other module is.
+	padComputed bool
 }
 
 // NewTraceBuilder constructs a default trace builder.  The idea is that this
 // could then be customized as needed following the builder pattern.
 func NewTraceBuilder[F field.Element[F]]() TraceBuilder[F] {
-	return TraceBuilder[F]{true, true, NextPowerOfTwoPadding, true, math.MaxUint}
+	return TraceBuilder[F]{true, true, NextPowerOfTwoPadding, true, math.MaxUint, false}
 }
 
 // WithExpansion updates a given builder configuration to perform trace expansion (or
@@ -74,6 +78,17 @@ func (tb TraceBuilder[F]) WithValidation(flag bool) TraceBuilder[F] {
 func (tb TraceBuilder[F]) WithPadding(strategy PaddingStrategy) TraceBuilder[F] {
 	ntb := tb
 	ntb.paddingStrategy = strategy
+	//
+	return ntb
+}
+
+// WithComputedPadding updates a given builder configuration to pad modules
+// which are entirely computed (or not).  Such modules have no columns in the
+// trace given, and are only populated by trace expansion.  By default, they are
+// left unpadded.
+func (tb TraceBuilder[F]) WithComputedPadding(flag bool) TraceBuilder[F] {
+	ntb := tb
+	ntb.padComputed = flag
 	//
 	return ntb
 }
@@ -139,10 +154,11 @@ func (tb TraceBuilder[F]) BuildShard(schema sc.Schema[F], tf trace.Shard[F]) (tr
 		atr trace.Shard[F]
 		//
 		config = builder.Config{
-			Parallel:  false,
-			BatchSize: tb.batchSize,
-			Expanding: tb.expand,
-			Padding:   tb.paddingStrategy,
+			Parallel:    false,
+			BatchSize:   tb.batchSize,
+			Expanding:   tb.expand,
+			Padding:     tb.paddingStrategy,
+			PadComputed: tb.padComputed,
 		}
 	)
 	// Apply trace alignment

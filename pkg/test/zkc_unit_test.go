@@ -1221,6 +1221,11 @@ func Test_ZkcUnit_Cast_13(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/cast_13", DEFAULT_UNIT_CONFIG)
 }
 
+// a wide cast which is the only constraint bounding its target
+func Test_ZkcUnit_Cast_14(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/cast_14", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Division Tests
 // ===================================================================

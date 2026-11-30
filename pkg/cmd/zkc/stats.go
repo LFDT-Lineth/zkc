@@ -544,12 +544,18 @@ func summariseAirModule[F field.Element[F]](mod schema.Module[F],
 		stats.postRegs = mod.Width()
 	default:
 		// Regular module (function or memory): report the full breakdown.
-		info := preSplit[mod.Name()]
+		info, ok := preSplit[mod.Name()]
 		stats.typ = info.typ
 		stats.postRegs = mod.Width()
+		// A module with no counterpart in the bytecode program is a recursive
+		// range module, which is generated along with the constraints.  These
+		// are counted as functions.
+		if !ok {
+			stats.typ = "function"
+		}
 		// Pre-split register widths are only meaningful (and field-independent)
 		// for user-defined modules.  Compiler-generated modules (e.g. the
-		// recursive $range_* range checkers) have no pre-split form and their
+		// recursive $range_* range modules) have no pre-split form and their
 		// register widths depend on the field, so leave those columns blank.
 		if !isGenerated(mod.Name()) {
 			stats.preSplit = info.widths

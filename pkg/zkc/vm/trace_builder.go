@@ -68,7 +68,10 @@ func NewTraceBuilder[W Word[W], F Element[F], T Tracer[W, F, T], E Word[E]](conf
 		WithValidation(false).
 		WithParallelism(false).
 		WithExpansion(true).
-		WithPadding(config.PaddingStrategy())
+		WithPadding(config.PaddingStrategy()).
+		// Recursive range modules are entirely computed, yet must be padded
+		// like any other module.
+		WithComputedPadding(true)
 		//
 	return TraceBuilder[W, F, T, E]{config,
 		builder,

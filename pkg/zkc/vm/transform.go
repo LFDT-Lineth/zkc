@@ -36,13 +36,15 @@ var DEFAULT_TRANSFORMS = transform.DEFAULT_CONFIG
 // into a range module.
 const MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK = transform.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK
 
-// RangeFunction locates a recursive range module (see RangeFunctions).
-type RangeFunction = transform.RangeFunction
+// RangeSplit records how a width too wide for a static range table is
+// destructured into a low half and a high half (see RangeSplits).
+type RangeSplit = transform.RangeSplit
 
-// RangeFunctions indexes, by width, the recursive range modules "$range_uN" of
-// a program transformed for tracing.
-func RangeFunctions[W Word[W]](p Program[W]) map[uint]RangeFunction {
-	return transform.RangeFunctions(p)
+// RangeSplits determines, for a program transformed for tracing, how each width
+// too wide for a static range table is destructured into two halves in order
+// to be range-proved.
+func RangeSplits[W Word[W]](p Program[W]) map[uint]RangeSplit {
+	return transform.RangeSplits(p)
 }
 
 // TransformForExecution applies a transformation pipeline suitable for (fast
@@ -483,9 +485,11 @@ func SplitRegisters[W word.Word[W]](field field.Config) Transform[W] {
 	return Transform[W]{SPLIT_REGISTERS, noPrecondition, transformer}
 }
 
-// AddRangeChecks adds a range-proof constraint for each register in the program.
-// This is done by adding lookups from each (non-constant) register to a precomputed
-// table of all valid values for that register width.
+// AddRangeChecks adds the static range tables against which the registers of
+// the program are range-proved: one precomputed table of all valid values for
+// each register width which is small enough.  The lookups into these tables
+// (and the range proofs of wider registers) are added when generating
+// constraints.
 func AddRangeChecks[W word.Word[W]]() Transform[W] {
 	var (
 		transformer = transform.AddRangeChecks[W]

@@ -39,6 +39,10 @@ type Config struct {
 	Expanding bool
 	// Padding indicates the padding strategy to use.
 	Padding PaddingStrategy
+	// PadComputed indicates whether modules which are entirely computed are
+	// padded during trace expansion.  Such a module has no columns prior to
+	// expansion and, hence, nothing to pad when the trace itself is padded.
+	PadComputed bool
 }
 
 // Align performs "trace alignment" on a given trace file.  That is, it ensures:
