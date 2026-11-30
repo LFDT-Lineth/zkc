@@ -133,9 +133,9 @@ func (p *constraintTranslator[W, F]) rangeModule(width uint) *rangeModule[F] {
 	// Neither an output, nor native, nor static.  As for the static range
 	// tables, this is not flagged as synthetic: generated modules are
 	// identified by the "$" prefix of their name instead.
-	table = table.Init(fmt.Sprintf("%s%d", rangeModulePrefix, width), false, false, false, false, false)
+	table = table.Init(fmt.Sprintf("%s%d", vm.RANGE_MODULE_PREFIX, width), false, false, false, false, false)
 	table.AddRegisters(
-		register.NewComputed(rangeValueName, width, padding),
+		register.NewComputed(vm.RANGE_VALUE_NAME, width, padding),
 		register.NewComputed(rangeLoName, split.Lo, padding),
 		register.NewComputed(rangeHiName, split.Hi, padding),
 	)

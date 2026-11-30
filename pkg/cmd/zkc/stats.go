@@ -548,9 +548,13 @@ func summariseAirModule[F field.Element[F]](mod schema.Module[F],
 		stats.typ = info.typ
 		stats.postRegs = mod.Width()
 		// A module with no counterpart in the bytecode program is a recursive
-		// range module, which is generated along with the constraints.  These
-		// are counted as functions.
+		// range module, which is a functiun module. Its only difference is that it's fed at the
+		// end of the trace instead at trace time.
 		if !ok {
+			if !strings.HasPrefix(mod.Name(), vm.RANGE_MODULE_PREFIX) {
+				panic(fmt.Sprintf("AIR module %s has no counterpart in the bytecode program", mod.Name()))
+			}
+
 			stats.typ = "function"
 		}
 		// Pre-split register widths are only meaningful (and field-independent)

@@ -29,15 +29,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
-// rangeModulePrefix and rangeValueName mirror the naming used by the VM-side
-// range-module generator (pkg/zkc/vm/internal/transform).  That package is
-// internal to pkg/zkc/vm and so cannot be imported here, hence the conventions
-// are duplicated.
-const (
-	rangeModulePrefix = "$range_u"
-	rangeValueName    = "value"
-)
-
 // rangeTable locates the static range-check table for a given register width:
 // the id of the module enumerating every value 0 .. 2^n-1, together with the id
 // of its "value" column (the lookup recipient).
@@ -59,11 +50,11 @@ func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], m
 	for id, m := range program.Modules() {
 		// Only the fully-enumerated static tables serve as direct lookup targets;
 		mem, ok := m.(*vm.Memory[W])
-		if !ok || !mem.IsStatic() || !strings.HasPrefix(m.Name(), rangeModulePrefix) {
+		if !ok || !mem.IsStatic() || !strings.HasPrefix(m.Name(), vm.RANGE_MODULE_PREFIX) {
 			continue
 		}
 		// The "value" column holds the enumerated values and is the lookup target.
-		valId := m.HasRegister(rangeValueName)
+		valId := m.HasRegister(vm.RANGE_VALUE_NAME)
 		if valId.IsEmpty() {
 			continue
 		}

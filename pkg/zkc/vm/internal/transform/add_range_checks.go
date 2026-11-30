@@ -25,12 +25,15 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// Naming used by generated range modules.  The "value" column is the lookup
-// recipient, so callers wiring the (deferred) lookups can rely on a single,
-// uniform target name.
+// Naming used by generated range modules.
 const (
-	rangeModulePrefix = "$range_u"
-	rangeValueName    = "value"
+	// RANGE_MODULE_PREFIX is the prefix of the name of every range module: the
+	// range module for a width N is named "$range_uN".
+	RANGE_MODULE_PREFIX = "$range_u"
+	// RANGE_VALUE_NAME is the name of the column of a range module holding the
+	// values in range.  This is the lookup recipient, so callers wiring the
+	// (deferred) lookups can rely on a single, uniform target name.
+	RANGE_VALUE_NAME = "value"
 )
 
 // RangeSplit records how a width too wide for a static range table is
@@ -236,7 +239,7 @@ func newStaticRangeTable[W Word[W]](name string, width uint) descriptor.Module[W
 		rows     = 1 << width
 		contents = make([]W, rows)
 		regs     = []Register[W]{
-			descriptor.NewOutputRegister(rangeValueName, util.Some(width), padding),
+			descriptor.NewOutputRegister(RANGE_VALUE_NAME, util.Some(width), padding),
 		}
 	)
 	// Enumerate 0 .. 2^width - 1.
@@ -252,7 +255,7 @@ func newStaticRangeTable[W Word[W]](name string, width uint) descriptor.Module[W
 // rangeModuleName returns the canonical module name for the range module of a
 // given width.
 func rangeModuleName(w uint) string {
-	return fmt.Sprintf("%s%d", rangeModulePrefix, w)
+	return fmt.Sprintf("%s%d", RANGE_MODULE_PREFIX, w)
 }
 
 // BitwidthSet is a worklist data structure used to assist with decomposing
