@@ -1275,9 +1275,10 @@ func (g *generator) emitFunction(c *code, id uint, fn *descFunction, cfg Config)
 	if cfg.CheckPointing.HasValue() {
 		var cp = cfg.CheckPointing.Unwrap()
 		//
-		if cp.ShardFunction == fn.Name() {
-			c.linef("// checkpointing clock for function \"%s\"", fn.Name())
-			c.linef("var clk_%s uint64 = %d", sanitize(fn.Name()), cfg.CheckPointing.Unwrap().ShardSteps)
+		if cp.Pivot() == fn.Name() {
+			if err := g.emitShardingStrategyDecl(c, cfg); err != nil {
+				return err
+			}
 		}
 	}
 	// NOTE: the boot function is guaranteed to have no arguments or returns.
@@ -1414,28 +1415,10 @@ func (g *generator) emitFunctionBody(c *code, id uint, fn *descFunction, cfg Con
 	}
 	//
 	if cfg.CheckPointing.HasValue() {
-		if strategy := cfg.CheckPointing.Unwrap(); strategy.ShardFunction == fn.Name() {
-			var clkVarName = fmt.Sprintf("clk_%s", sanitize(strategy.ShardFunction))
-			//
-			c.commentf("decrement clock")
-			c.linef("%s = %s - 1", clkVarName, clkVarName)
-			c.linef("if %s == 0 {", clkVarName)
-			c.commentf("reset clock")
-			c.linef("%s = %d", clkVarName, strategy.ShardSteps)
-			c.commentf("capture checkpoint")
-			// The checkpoint records this function's arguments (including any
-			// threaded stamps), packed from the parameters at the point of
-			// capture.
-			if err := g.emitCheckpointArgs(c, fn); err != nil {
+		if strategy := cfg.CheckPointing.Unwrap(); strategy.Pivot() == fn.Name() {
+			if err := g.emitShardingStrategyTick(c, id, fn, cfg); err != nil {
 				return err
 			}
-			//
-			// The clock fires on (and is reset at) every ShardSteps-th entry.
-			// Hence, that is exactly the number of entries since the previous
-			// checkpoint (including this one), as counted by
-			// BootAndCheckpoint.
-			c.linef("writeCheckpoint(%d, args, %d)", id, strategy.ShardSteps)
-			c.linef("}")
 		}
 	}
 

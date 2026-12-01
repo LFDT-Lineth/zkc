@@ -179,35 +179,35 @@ func Test_ZkcUtil_BigNum_18(t *testing.T) {
 // ===================================================================
 
 func Test_ZkcUtil_Sharding_01(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_01", DEFAULT_UTIL_CONFIG.Sharding("copy", 1))
+	checkZkcUtil(t, "zkc/util/sharding_01", DEFAULT_UTIL_CONFIG.Sharding("copy", 1, 1))
 }
 
 func Test_ZkcUtil_Sharding_02(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_02", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 256))
+	checkZkcUtil(t, "zkc/util/sharding_02", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 10, 256))
 }
 
 func Test_ZkcUtil_Sharding_03(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_03", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 256))
+	checkZkcUtil(t, "zkc/util/sharding_03", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 1, 256))
 }
 
 func Test_ZkcUtil_Sharding_04(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_04", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 256))
+	checkZkcUtil(t, "zkc/util/sharding_04", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 1, 256))
 }
 
 func Test_ZkcUtil_Sharding_05(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_05", DEFAULT_UTIL_CONFIG.Sharding("copy", 1))
+	checkZkcUtil(t, "zkc/util/sharding_05", DEFAULT_UTIL_CONFIG.Sharding("copy", 1, 1))
 }
 
 func Test_ZkcUtil_Sharding_06(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_06", DEFAULT_UTIL_CONFIG.Sharding("copy", 1))
+	checkZkcUtil(t, "zkc/util/sharding_06", DEFAULT_UTIL_CONFIG.Sharding("copy", 1, 1))
 }
 
 func Test_ZkcUtil_Sharding_07(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_07", DEFAULT_UTIL_CONFIG.Sharding("count", 1))
+	checkZkcUtil(t, "zkc/util/sharding_07", DEFAULT_UTIL_CONFIG.Sharding("count", 1, 1))
 }
 
 func Test_ZkcUtil_Sharding_08(t *testing.T) {
-	checkZkcUtil(t, "zkc/util/sharding_08", DEFAULT_UTIL_CONFIG.Sharding("step", 1))
+	checkZkcUtil(t, "zkc/util/sharding_08", DEFAULT_UTIL_CONFIG.Sharding("step", 1, 1))
 }
 
 // ===================================================================

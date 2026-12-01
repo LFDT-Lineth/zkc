@@ -119,7 +119,7 @@ func (p *CheckPoint) Unmarshal(bytes []byte) error {
 }
 
 // Marshal a stepped checkpoint into a given array of bytes, as readable by
-// Unmarshal. This is essentially a thin wrapped artound Checkpoint.Marshal.
+// Unmarshal. This is essentially a thin wrapped around Checkpoint.Marshal.
 func (p SteppedCheckPoint) Marshal() []byte {
 	var bytes = p.CheckPoint.Marshal()
 	// Done
@@ -127,14 +127,14 @@ func (p SteppedCheckPoint) Marshal() []byte {
 }
 
 // Unmarshal a stepped checkpoint from a given array of bytes, as produced by
-// Marshal. This is essentially a thin wrapped artound Checkpoint.Unmarshal.
+// Marshal. This is essentially a thin wrapped around Checkpoint.Unmarshal.
 func (p *SteppedCheckPoint) Unmarshal(bytes []byte) error {
 	var (
 		n = len(bytes)
 	)
 	//
 	if n < 8 {
-		return fmt.Errorf("%w: unsufficient bytes (%d)", ErrMalformed, n)
+		return fmt.Errorf("%w: insufficient bytes (%d)", ErrMalformed, n)
 	} else if err := p.CheckPoint.Unmarshal(bytes[0 : n-8]); err != nil {
 		return err
 	}

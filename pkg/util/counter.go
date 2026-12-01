@@ -36,9 +36,11 @@ func NewCounterOnce(initial uint64) Counter {
 	return Counter{initial, math.MaxUint64}
 }
 
-// Peek at the current value of the counter.
-func (p *Counter) Peek() uint64 {
-	return p.count
+// WithCount initialises the current count to the given value, overriding
+// whatever the previous count was.
+func (p Counter) WithCount(m uint64) Counter {
+	p.count = m
+	return p
 }
 
 // Tick decrements the counter, returning true if it has reached zero.  When it

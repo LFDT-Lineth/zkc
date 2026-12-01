@@ -108,8 +108,7 @@ func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strate
 		// record how many checkpoints
 		nCheckpoints uint
 		nShardSteps  uint64
-		// specify how many steps each shard will be
-		clk = util.NewCounter(strategy.ShardSteps)
+		clocked      = strategy.Clock()
 		//
 		inputs map[string][]W
 	)
@@ -124,7 +123,7 @@ func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strate
 	// frequently this actually fires: it triggers every interval entries of fn.
 	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
 		// Only record once every interval-th invocation of fn.
-		if entry && clk.Tick() {
+		if entry && clocked() {
 			// Apply next checkpoint
 			strategy.checkpoint(nShardSteps+1, bci.CheckPoint())
 			// Increase count of checkpoints

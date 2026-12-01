@@ -159,7 +159,7 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array
 func (p TraceBuilder[W, F, T, E]) traceCheckPoints(shards []ShardDescriptor, outputs [][]byte,
 ) (jobs []trace.Future[F]) {
 	var (
-		shardFn = p.config.shardingStrategy.Unwrap().ShardFunction
+		shardFn = p.config.shardingStrategy.Unwrap().Pivot()
 		futures = make([]trace.Future[F], len(shards))
 	)
 	//
@@ -167,10 +167,12 @@ func (p TraceBuilder[W, F, T, E]) traceCheckPoints(shards []ShardDescriptor, out
 		// Construct ith tracing future
 		futures[i] = func() (util.Option[Shard[F]], []error) {
 			var shardSteps = shard.Steps
-			// Increment steps for all except first shard to account for the
-			// fact that restoring at the exact point the breakpoint was
-			// triggered will naturally trigger it again.
-			if i != 0 {
+			// Increment steps for all except first (and last) shard as
+			// restoring at the exact point the breakpoint was triggered will
+			// naturally trigger it again (i.e. we get an extra trigger).
+			// Observe that the last shard can have MaxUint64 steps, which is
+			// taken to mean "all remaining steps".
+			if i != 0 && shardSteps != math.MaxUint64 {
 				shardSteps++
 			}
 			// Replicate outputs
