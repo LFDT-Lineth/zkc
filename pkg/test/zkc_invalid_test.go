@@ -1227,7 +1227,7 @@ func checkZkcInvalid(t *testing.T, test string) {
 
 func checkZkcInvalidWith(t *testing.T, test string, config codegen.Config) {
 	var compiler = func(srcfile source.File) []source.SyntaxError {
-		return util.CompileZkcWith(config, srcfile)
+		return util.CompileZkc(config, srcfile)
 	}
 	//
 	util.CheckInvalid(t, test, "zkc", "//error", compiler)

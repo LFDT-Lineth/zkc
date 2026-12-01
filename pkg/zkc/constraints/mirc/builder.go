@@ -56,19 +56,9 @@ func If[F field.Element[F]](condition Expr[F], trueBranch Expr[F]) Expr[F] {
 	return condition.Then(trueBranch)
 }
 
-// IfElse constructs an if-then-else expression.
-func IfElse[F field.Element[F]](condition Expr[F], trueBranch Expr[F], falseBranch Expr[F]) Expr[F] {
-	return condition.ThenElse(trueBranch, falseBranch)
-}
-
 // Number constructs a constant expression from an unsigned integer.
 func Number[F field.Element[F]](c uint) Expr[F] {
 	return BigNumber[F](big.NewInt(int64(c)))
-}
-
-// Or constructs a disjunction.
-func Or[F field.Element[F]](first Expr[F], rest ...Expr[F]) Expr[F] {
-	return first.Or(rest...)
 }
 
 // Sum constructs a sum over one or more expressions.

@@ -156,11 +156,6 @@ type Binary struct {
 	path string
 }
 
-// Path returns the path of this binary executable.
-func (p *Binary) Path() string {
-	return p.path
-}
-
 // Run executes the compiled gogen binary on the given input, returning the
 // output, and any errors arising.  A machine failure is reported as a
 // *MachineFailure. Finally, any output from the program (e.g. from debug/print

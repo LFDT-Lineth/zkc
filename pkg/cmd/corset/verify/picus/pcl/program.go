@@ -46,24 +46,9 @@ func (m *Module[F]) AddOutput(output Expr[F]) {
 	m.Outputs = append(m.Outputs, output)
 }
 
-// AddLtConstraint constructs an assertion (assert (< op1 op2))
-func (m *Module[F]) AddLtConstraint(op1 Expr[F], op2 Expr[F]) {
-	m.Constraints = append(m.Constraints, NewPicusConstraint[F](NewLt[F](op1, op2)))
-}
-
 // AddLeqConstraint constructs an assertion (assert (<= op1 op2))
 func (m *Module[F]) AddLeqConstraint(op1 Expr[F], op2 Expr[F]) {
 	m.Constraints = append(m.Constraints, NewPicusConstraint[F](NewLeq[F](op1, op2)))
-}
-
-// AddGeqConstraint constructs an assertion (assert (>= op1 op2))
-func (m *Module[F]) AddGeqConstraint(op1 Expr[F], op2 Expr[F]) {
-	m.Constraints = append(m.Constraints, NewPicusConstraint[F](NewGeq[F](op1, op2)))
-}
-
-// AddEqConstraint constructs an assertion (assert (= op1 op2))
-func (m *Module[F]) AddEqConstraint(op1 Expr[F], op2 Expr[F]) {
-	m.Constraints = append(m.Constraints, NewPicusConstraint[F](NewEq[F](op1, op2)))
 }
 
 // Program represents a PCL program. A PCL program is structured as follows:

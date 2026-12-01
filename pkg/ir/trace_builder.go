@@ -106,11 +106,6 @@ func (tb TraceBuilder[F]) Expanding() bool {
 	return tb.expand
 }
 
-// BatchSize returns the configured batch size for this builder.
-func (tb TraceBuilder[F]) BatchSize() uint {
-	return tb.batchSize
-}
-
 // Build attempts to construct a trace for a given schema, producing errors if
 // there are inconsistencies (e.g. missing columns, duplicate columns, etc).
 func (tb TraceBuilder[F]) Build(schema sc.Schema[F], tf trace.Trace[F]) (tr trace.Trace[F], errs []error) {

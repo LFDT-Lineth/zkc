@@ -21,15 +21,6 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// Closeable captures the set of objects which can be closed.
-type Closeable interface {
-	// Handle returns an identifier to be associated with this object in the
-	// event of an error.
-	Handle() string
-	// Close releases all resources associated with this object.
-	Close() error
-}
-
 // RegisterExitHandler returns a function which, in turn, calls the given
 // handler.  The intention of the handler is to do some final clean up before
 // termination, and it is intended to be called exactly once.  The returned

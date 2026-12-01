@@ -43,14 +43,9 @@ func NewEnvironment() *Environment {
 	}
 }
 
-// Handle implementation for Closeable interface.
-func (p *Environment) Handle() string {
-	return "gogen"
-}
-
-// Close implementable for Closeable interface.  This releases all cached
-// results and prevents anything more from being compiled.  This waits for any
-// compilations still in flight, so that their binaries are released as well.
+// Close releases all cached results and prevents anything more from being
+// compiled.  This waits for any compilations still in flight, so that their
+// binaries are released as well.
 func (p *Environment) Close() error {
 	var n, err = p.manager.Close()
 	//

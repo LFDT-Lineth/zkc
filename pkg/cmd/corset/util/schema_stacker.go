@@ -61,11 +61,6 @@ type SchemaStacker[F field.Element[F]] struct {
 	field field.Config
 }
 
-// NewSchemaStack constructs a new, but empty stack of schemas.
-func NewSchemaStack[F field.Element[F]]() *SchemaStacker[F] {
-	return &SchemaStacker[F]{}
-}
-
 // WithCorsetConfig determines the compilation configuration to use for Corset.
 func (p SchemaStacker[F]) WithCorsetConfig(config corset.CompilationConfig) SchemaStacker[F] {
 	p.corsetConfig = config
@@ -107,11 +102,6 @@ func (p SchemaStacker[F]) WithTraceBuilder(builder ir.TraceBuilder[F]) SchemaSta
 	return p
 }
 
-// HasSchema determines whether or not a schema is available
-func (p SchemaStacker[F]) HasSchema() bool {
-	return p.schema.HasValue()
-}
-
 // Field returns the field configuration used within this schema stack.
 func (p SchemaStacker[F]) Field() field.Config {
 	return p.field
@@ -123,11 +113,6 @@ func (p SchemaStacker[F]) Read(filenames ...string) SchemaStacker[F] {
 	p.schema = util.Some(schema)
 	//
 	return p
-}
-
-// TraceBuilder returns a configured trace builder.
-func (p SchemaStacker[F]) TraceBuilder() ir.TraceBuilder[F] {
-	return p.traceBuilder
 }
 
 // Build a fresh SchemaStack from this stacker.

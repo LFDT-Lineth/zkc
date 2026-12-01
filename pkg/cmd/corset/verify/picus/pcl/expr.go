@@ -44,21 +44,6 @@ func (v *Var) Lisp() sexp.SExp {
 	return sexp.NewSymbol(v.Name)
 }
 
-// Neg is a unary arithmetic negation expression.
-type Neg[F field.Element[F]] struct {
-	Inner Expr[F]
-}
-
-func (*Neg[F]) isExpr() {}
-
-// Lisp renders the negation as (- <expr>).
-func (u *Neg[F]) Lisp() sexp.SExp {
-	return sexp.NewList([]sexp.SExp{
-		sexp.NewSymbol(negSymbol),
-		u.Inner.Lisp(),
-	})
-}
-
 // BinaryOp enumerates binary arithmetic operators.
 type BinaryOp int
 
@@ -109,18 +94,6 @@ func V[F field.Element[F]](name string) Expr[F] {
 	return &Var{Name: name}
 }
 
-// AddE adds two expressions
-func AddE[F field.Element[F]](x, y Expr[F]) Expr[F] { return &Binary[F]{Op: Add, X: x, Y: y} }
-
-// SubE subtracts y from x
-func SubE[F field.Element[F]](x, y Expr[F]) Expr[F] { return &Binary[F]{Op: Sub, X: x, Y: y} }
-
-// MulE multiplies two expressions
-func MulE[F field.Element[F]](x, y Expr[F]) Expr[F] { return &Binary[F]{Op: Mul, X: x, Y: y} }
-
-// NegE negates an expression
-func NegE[F field.Element[F]](x Expr[F]) Expr[F] { return &Neg[F]{Inner: x} }
-
 // FoldBinaryE left-folds xs with the given op:
 //
 //	Add: (((x0 + x1) + x2) + ...)
@@ -137,11 +110,6 @@ func FoldBinaryE[F field.Element[F]](op BinaryOp, xs []Expr[F]) Expr[F] {
 	}
 
 	return acc
-}
-
-// FoldBinaryManyE is a variadic convenience.
-func FoldBinaryManyE[F field.Element[F]](op BinaryOp, xs ...Expr[F]) Expr[F] {
-	return FoldBinaryE(op, xs)
 }
 
 // Zero gets the Picus constant for 0.

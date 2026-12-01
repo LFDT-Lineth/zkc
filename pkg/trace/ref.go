@@ -61,15 +61,6 @@ func NewColumnRef(mid ModuleId, rid ColumnId) ColumnRef {
 	return ColumnRef{mid, rid}
 }
 
-// NewIndexedColumnRef constructs a new Column reference from the given column
-// index computed using Index() and the given width.
-func NewIndexedColumnRef(index uint, width uint) ColumnRef {
-	mid := index % width
-	rid := index / width
-	//
-	return NewColumnRef(mid, NewColumnId(rid))
-}
-
 // Cmp implementation for the set.Comparable interface. This allows a CellRef to
 // be used in an AnySortedSet.
 func (p ColumnRef) Cmp(q ColumnRef) int {

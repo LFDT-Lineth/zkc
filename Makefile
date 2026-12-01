@@ -1,6 +1,7 @@
 GOCORSET_VERSION:=$(shell git describe --always --tags)
 GOCORSET_VERSION_PATH:="github.com/LFDT-Lineth/zkc/pkg/cmd/corset"
 GOLANGCI_VERSION:=2.14.0
+GODEADCODE_VERSION:=v0.53.0
 GOPATH_BIN:=$(shell go env GOPATH)/bin
 ZKC_LINTABLE_FILES=$(shell find testdata/zkc -name "*.zkc" -not -path "*/invalid/*")
 # Define set of unit tests
@@ -11,11 +12,11 @@ install:
         # Install cobra-cli command generator.
 	go install github.com/spf13/cobra-cli@latest
         # Install Go deadcode check
-	go install golang.org/x/tools/cmd/deadcode@latest
+	go install golang.org/x/tools/cmd/deadcode@${GODEADCODE_VERSION}
 
 all: clean lint test build
 
-lint:
+lint: lint-deadcode
 	@echo ">>> Performing golang code linting.."
 	golangci-lint run --config=.golangci.yml
 

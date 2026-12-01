@@ -113,7 +113,6 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 	// Configure tracing
 	traceConfig := vm.DEFAULT_TRACE_CONFIG.
 		WithPadding(build.padding).
-		WithBatchSize(GetUint(cmd, "batch")).
 		WithParallelism(!GetFlag(cmd, "sequential"))
 	// Configure gogen
 	if build.gogen {
@@ -287,7 +286,6 @@ func init() {
 	traceCmd.Flags().BoolP("print", "p", false, "print the generated trace")
 	traceCmd.Flags().Bool("sequential", false, "force sequential tracing")
 	traceCmd.Flags().Bool("inspect", false, "open the generated trace in the interactive inspector")
-	traceCmd.PersistentFlags().UintP("batch", "b", 1024, "specify batch size for constraint checking")
 	rootCmd.AddCommand(traceCmd)
 	// Enforce gogen only usable with sharding (for now).
 	traceFlags.Require("gogen", "sharding")
