@@ -20,6 +20,27 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 )
 
+// FilterShard restricts a given trace to ensure that only modules for which
+// the given predicate holds are retained.
+func FilterShard[F field.Element[F]](shard Shard[F], predicate array.Predicate[uint]) Shard[F] {
+	var modules = shard.Modules().Collect()
+	// Restrict shard modules
+	for i := range uint(len(modules)) {
+		// Check whether module included by predicate
+		if !predicate(i) {
+			var ith = shard.Module(i)
+			// Reset modules
+			modules[i] = Module[F]{
+				height:     0,
+				descriptor: ith.descriptor,
+				columns:    nil,
+			}
+		}
+	}
+	// Done
+	return NewShard(modules)
+}
+
 // QualifiedColumnName returns the fully qualified name of a given column.
 func QualifiedColumnName(module string, column string) string {
 	if module == "" {

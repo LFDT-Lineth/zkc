@@ -214,11 +214,11 @@ func replicateOutputs(cp CheckPoint, outputs [][]byte) {
 	}
 }
 
-// indexOutputs converts the (byte-encoded) outputs produced by EncodeOutputs
-// into checkpoint page format, indexed by module identifier.  The two encodings
-// differ: EncodeBits packs cells tightly by bitwidth, whereas checkpoint pages
-// (see WriteOnce.Checkpoint / Pack) use a whole number of bytes per cell.
-// Hence, the outputs are decoded back into words and repacked.
+// indexOutputs converts the (byte-encoded) outputs obtained from the standard
+// encoding into checkpoint page format, indexed by module identifier.  The two
+// encodings differ: EncodeBits packs cells tightly by bitwidth, whereas
+// checkpoint pages (see WriteOnce.Checkpoint / Pack) use a whole number of
+// bytes per cell. Hence, the outputs are decoded back into words and repacked.
 func indexOutputs[W word.Word[W]](p Program[W], outputs map[string]bit.Array) [][]byte {
 	var indexed = make([][]byte, len(p.Modules()))
 

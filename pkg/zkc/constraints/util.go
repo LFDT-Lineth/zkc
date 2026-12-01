@@ -16,10 +16,22 @@ import (
 	"slices"
 
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
+	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	pow "github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
+
+// FilterOnInputs filters a given shard to remove all modules except those which
+// have an input in the given map.  This is useful to restrict the contents of
+// the final shard, and ensure there are no unexpected modules present, etc.
+func FilterOnInputs[T any, F field.Element[F]](inputs map[string]T, shard trace.Shard[F]) trace.Shard[F] {
+	return trace.FilterShard(shard, func(mid uint) bool {
+		var _, ok = inputs[shard.Module(mid).Name()]
+		// Done
+		return ok
+	})
+}
 
 // ToRegisters converts an array of register descriptors into an array of scheme
 // registers.
