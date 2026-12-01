@@ -38,10 +38,7 @@ type rangeTable struct {
 }
 
 // indexRangeTables indexes, by register width, the static range-check tables
-// present in the machine.  A static $range_un table fully enumerates the values
-// of an n-bit register and is generated for exactly the widths
-// n <= maxStaticWidth; wider registers are range-checked by a recursive range
-// module (see rangeModule), so only the static tables are collected here.
+// present in the machine.
 func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], maxStaticWidth uint,
 ) map[uint]rangeTable {
 	//
@@ -67,18 +64,12 @@ func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], m
 	return tables
 }
 
-// addRangeProofConstraints range-proves every register of the given module,
-// i.e. asserts that its value fits within its declared bit width on every row
-// (see addRangeProof).  Native (field-element) registers are not range-checked
-// at all, and nor are those registers of a function which ReduceRangeChecks has
-// determined to be in range by construction.
+// addRangeProofConstraints range-proves registers of the given module.
+// Proof for registers of a function which ReduceRangeChecks has
+// determined to be in range by construction are not needed.
 //
-// Zero-width registers (e.g. the shared zero register used to pad lookups
-// against wider memories / callees) are constrained to be exactly zero.  This
-// is essential for soundness: such registers appear as ordinary columns in
-// call and memory lookups, where they stand in for limbs that must be zero.
-// Without this constraint, a prover could assign them arbitrary values and
-// thereby bypass the implied range check on the narrower side of the lookup.
+// Zero-width registers are constrained to be exactly zero.
+// TODO: see https://github.com/LFDT-Lineth/zkc/issues/2000
 func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[F], ctx schema.ModuleId,
 	regs ...vm.Register[W]) {
 	// TODO: lots of perf possible here, see
@@ -100,10 +91,8 @@ func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[
 // addRangeProof asserts that a given register of a given module fits within a
 // given bit width on every row.  Three cases arise:
 //
-//   - width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK: a vanishing constraint (see
-//     smallRangeCheck).
-//   - width <= maxStaticWidth: a lookup into the static $range_un table
-//     enumerating every value of that width.
+//   - width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK: a vanishing constraint.
+//   - width <= maxStaticWidth: a lookup into the static $range_un table.
 //   - width > maxStaticWidth: a lookup into the recursive $range_un module.
 //
 // In both lookups, the source is unfiltered: it ranges over every row, since
@@ -153,20 +142,14 @@ func (p *constraintTranslator[W, F]) addRangeLookup(mod *schema.Table[F], handle
 // bits, which applies only on the rows where the cast executes (i.e. those
 // where the given source selector is on).  Observe that N is strictly below the
 // declared width of r, so the (unconditional) range proof of r does not imply
-// this.  Three cases arise:
+// this.  Three cases arise, similar to addRangeProof above:
 //
 //   - N <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK: the vanishing constraint
-//     "sel != 0 ==> poly_N(r) == 0" (see smallRangeCheck).
+//     "sel != 0 ==> poly_N(r) == 0".
 //   - N <= maxStaticWidth: a lookup of r (filtered by sel) into the static
 //     $range_uN table.
 //   - N > maxStaticWidth: a lookup of r (filtered by sel) into the recursive
-//     $range_uN module (see rangeModule).  Only values fitting within N bits are
-//     ever included in that module, hence the lookup fails for a failing cast.
-//
-// In all cases, r is read on the cast's row, where its column holds the value
-// cast.  This is because r is never written at or after the cast on that row:
-// where it would be (e.g. by the call in "x = f(x as u8)"), FlattenLookupAccess
-// has already replaced it with a snapshot.
+//     $range_uN module.
 func (p *constraintTranslator[W, F]) emitCastCheck(mod *schema.Table[F], ctx schema.ModuleId, pc, cc uint,
 	vec vm.BytecodeVector[W], cast *vm.BytecodeCheckCast[W], srcSelector register.Id) {
 	var (

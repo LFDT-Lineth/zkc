@@ -47,20 +47,12 @@ var (
 // rangeModule is the recursive range module "$range_uN" proving that values fit
 // within a width N which is too wide for a static range table.  Each row holds
 // a value along with its low and high halves, and is constrained such that
-// value = lo + 2^k * hi (where k is the width of the low half).  The halves are
-// range-proved in turn: against a static table when narrow enough, or against
-// the recursive range module of their own width otherwise.  Hence, every value
-// held in this module fits within N bits, and a column is range-proved by a
-// lookup into the value column.
+// value = lo + 2^k * hi.
+// The halves are range-proved in turn.
 //
 // Unlike the other modules of a schema, a recursive range module has no
 // counterpart in the program and is not traced.  Instead, its rows are computed
-// during trace expansion from the columns looked up in it (see
-// rangeDecomposition).  It is nevertheless padded as any other module is, per
-// the padding strategy in use.  This happens once it has been filled (see
-// vm.TraceBuilder).  A padding row holds zero in every column, which is a valid
-// decomposition provided zero is in range for both halves (see
-// rangeDecomposition).
+// during trace expansion from the columns looked up in it.
 type rangeModule[F field.Element[F]] struct {
 	id            schema.ModuleId
 	table         *schema.Table[F]
@@ -111,8 +103,7 @@ func (p *constraintTranslator[W, F]) rangeModule(width uint) *rangeModule[F] {
 	}
 	//
 	split, ok := ranges.splits[width]
-	// Sanity check this width was anticipated by AddRangeChecks.  Otherwise,
-	// the static tables needed to range-prove its halves may not exist.
+	// Sanity check this width was anticipated by AddRangeChecks.
 	util.Assert(ok, "missing range decomposition for width %d", width)
 	//
 	var (
@@ -132,17 +123,14 @@ func (p *constraintTranslator[W, F]) rangeModule(width uint) *rangeModule[F] {
 		}
 		module = &rangeModule[F]{id, nil, decomposition}
 	)
-	// Neither an output, nor native, nor static.  As for the static range
-	// tables, this is not flagged as synthetic: generated modules are
-	// identified by the "$" prefix of their name instead.
+	// Neither an output, nor native, nor static.
 	table = table.Init(fmt.Sprintf("%s%d", vm.RANGE_MODULE_PREFIX, width), false, false, false, false, false)
 	table.AddRegisters(
 		register.NewComputed(vm.RANGE_VALUE_NAME, width, padding),
 		register.NewComputed(rangeLoName, split.Lo, padding),
 		register.NewComputed(rangeHiName, split.Hi, padding),
 	)
-	// value = lo + 2^k * hi.  This cannot overflow the field, since a register
-	// is never wider than the field's bandwidth.
+	// value = lo + 2^k * hi.
 	table.AddConstraints(vanishing.NewConstraint("decomposition", id, util.None[int](),
 		value.Equals(lo.Add(hi.Multiply(shift))).AsLogical()))
 	table.AddAssignments(decomposition)
@@ -152,8 +140,7 @@ func (p *constraintTranslator[W, F]) rangeModule(width uint) *rangeModule[F] {
 	// construct further modules.
 	ranges.modules = append(ranges.modules, module)
 	ranges.widths[width] = module
-	// Range-prove the halves.  The value itself needs no range proof, since
-	// that follows from the decomposition.
+	// Range-prove the halves.
 	p.addRangeProof(table, id, rangeLoId, split.Lo)
 	p.addRangeProof(table, id, rangeHiId, split.Hi)
 	//
@@ -173,8 +160,7 @@ type rangeSource struct {
 
 // rangeDecomposition computes the rows of a recursive range module from the
 // columns looked up in it.  Specifically, it produces one row for each distinct
-// value held in a source column (on a row where the selector, if any, is on),
-// consisting of that value along with its low and high halves.
+// value held in a source column.
 //
 // Values which do not fit within the width of the module are skipped.  Such a
 // value has no valid decomposition, hence leaving it out ensures the lookup of
@@ -206,7 +192,7 @@ func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) (
 		rows = newRangeRows[F](p.loWidth, p.hiWidth)
 		zero F
 	)
-	// Zero is always included (see above).
+	// Zero is always included.
 	rows.add(zero)
 	//
 	for _, src := range p.sources {
