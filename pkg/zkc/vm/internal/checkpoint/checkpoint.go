@@ -57,3 +57,11 @@ func (p CheckPoint) ArgumentBytes() []byte {
 func (p CheckPoint) Memories() []Memory {
 	return p.memory
 }
+
+// SteppedCheckPoint augments a given checkpoint with the number of steps
+// executed from either the beginning of the program, or the last checkpoint.
+type SteppedCheckPoint struct {
+	CheckPoint
+	//
+	Steps uint64
+}

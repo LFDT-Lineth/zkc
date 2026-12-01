@@ -13,6 +13,7 @@
 package zkc
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -273,7 +274,9 @@ func handleErrors(errors []error) {
 //nolint:errcheck
 func init() {
 	traceCmd.Flags().StringP("output", "o", "", "specify output file for writing trace")
-	traceCmd.Flags().String("sharding", "", "specify sharding strategy as <function>:<n>[K|M|G] (e.g. fn:100, fn:1M)")
+	traceCmd.Flags().String("sharding", "",
+		"specify sharding strategy as <function>:<n> (e.g. fn:100, fn:1M) or <function>:<n>:<m> "+
+			"(where n is for first shard, and m is for the rest)")
 	traceCmd.Flags().BoolP("check", "c", false, "check generated trace against constraints")
 	traceCmd.Flags().Bool("stats", false, "show overall stats for the generated trace")
 	traceCmd.Flags().BoolP("raw", "r", false, "show raw stats (rather than human-readable stats like 1K 234M 2G, etc)")
@@ -292,23 +295,33 @@ func init() {
 
 func parseShardingConfig(spec string) vm.ShardingStrategy {
 	var (
-		colon = strings.LastIndex(spec, ":")
+		splits = strings.Split(spec, ":")
+		n, m   uint64
+		err    error
 	)
 	//
-	if colon < 0 {
+	if len(splits) != 2 && len(splits) != 3 {
 		fmt.Printf("invalid sharding spec \"%s\" (expected \"<function>:<n>[K|M|G]\")\n", spec)
 		log.Exit(1)
 	}
 	//
-	fn, istr := spec[:colon], spec[colon+1:]
-	n, err := parseShardCount(istr)
-	//
-	if err != nil {
-		fmt.Printf("invalid sharding spec \"%s\": %s\n", spec, err.Error())
-		log.Exit(1)
+	if n, err = parseShardCount(splits[1]); err == nil {
+		var fn = splits[0]
+		//
+		switch {
+		case len(splits) == 2:
+			return vm.NewStaticShardingStrategy(fn, n, n)
+		case len(splits) == 3:
+			if m, err = parseShardCount(splits[2]); err == nil {
+				return vm.NewStaticShardingStrategy(fn, n, m)
+			}
+		}
 	}
 	//
-	return vm.NewShardingStrategy(fn, n)
+	fmt.Printf("invalid sharding spec \"%s\" (%s)\n", spec, err.Error())
+	log.Exit(1)
+	//
+	panic("unreachable")
 }
 
 // parseShardCount parses a shard count, optionally suffixed by one of K
@@ -335,7 +348,9 @@ func parseShardCount(text string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	} else if n > math.MaxUint64/multiplier {
-		return 0, fmt.Errorf("value out of range: %s", text)
+		return 0, fmt.Errorf("step count %s out of range", text)
+	} else if n == 0 {
+		return 0, errors.New("zero step count")
 	}
 	//
 	return n * multiplier, nil

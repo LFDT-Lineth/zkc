@@ -86,8 +86,8 @@ func runExecuteCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []
 			// shard/checkpoint identifier
 			shardId uint
 			//
-			statsFn = func(cp vm.CheckPoint) {
-				logCheckpointStats(shardId, cp)
+			statsFn = func(nSteps uint64, cp vm.CheckPoint) {
+				logCheckpointStats(shardId, nSteps, cp)
 				//
 				shardId++
 			}
@@ -122,7 +122,7 @@ func runExecuteCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []
 	}
 }
 
-func logCheckpointStats(id uint, cp vm.CheckPoint) {
+func logCheckpointStats(id uint, nSteps uint64, cp vm.CheckPoint) {
 	var (
 		npages uint
 		nbytes uint
@@ -136,7 +136,8 @@ func logCheckpointStats(id uint, cp vm.CheckPoint) {
 		npages += uint(len(m.Pages()))
 	}
 	//
-	log.Info(fmt.Sprintf("Checkpoint %d has %d pages over %s bytes.", id, npages, humanCount(true, nbytes)))
+	log.Info(fmt.Sprintf("Checkpoint %d has %d pages over %s bytes (after %d steps).", id, npages,
+		humanCount(true, nbytes), nSteps))
 }
 
 // ============================================================================

@@ -20,8 +20,8 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/checkpoint"
 )
 
-func sampleCheckPoint() checkpoint.CheckPoint {
-	return checkpoint.NewCheckPoint(7, []byte{0xde, 0xad, 0xbe, 0xef}, []checkpoint.Memory{
+func sampleCheckPoint() checkpoint.SteppedCheckPoint {
+	cp := checkpoint.NewCheckPoint(7, []byte{0xde, 0xad, 0xbe, 0xef}, []checkpoint.Memory{
 		// ROM-like: single unstamped page at address zero
 		checkpoint.NewMemory(1, 0, checkpoint.NewPage(0, []byte{1, 2, 3})),
 		// Timestamped RAM: two sparse pages
@@ -32,12 +32,14 @@ func sampleCheckPoint() checkpoint.CheckPoint {
 		// Memory with no pages at all
 		checkpoint.NewMemory(3, 42),
 	})
+	//
+	return checkpoint.SteppedCheckPoint{cp, 123}
 }
 
 func TestCheckPointRoundTrip(t *testing.T) {
 	var (
 		original = sampleCheckPoint()
-		decoded  checkpoint.CheckPoint
+		decoded  checkpoint.SteppedCheckPoint
 	)
 	//
 	if err := decoded.Unmarshal(original.Marshal()); err != nil {
@@ -78,7 +80,7 @@ func TestCheckPointUnmarshalRejectsTruncation(t *testing.T) {
 	encoded := sampleCheckPoint().Marshal()
 	// Every proper prefix must be rejected (never panic, never accept).
 	for n := range encoded {
-		var cp checkpoint.CheckPoint
+		var cp checkpoint.SteppedCheckPoint
 		//
 		if err := cp.Unmarshal(encoded[:n]); !errors.Is(err, checkpoint.ErrMalformed) {
 			t.Errorf("prefix of %d bytes: want ErrMalformed, got %v", n, err)
@@ -89,7 +91,7 @@ func TestCheckPointUnmarshalRejectsTruncation(t *testing.T) {
 func TestCheckPointUnmarshalRejectsTrailingBytes(t *testing.T) {
 	var (
 		encoded = append(sampleCheckPoint().Marshal(), 0)
-		cp      checkpoint.CheckPoint
+		cp      checkpoint.SteppedCheckPoint
 	)
 	//
 	if err := cp.Unmarshal(encoded); !errors.Is(err, checkpoint.ErrMalformed) {
