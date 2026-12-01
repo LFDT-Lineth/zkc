@@ -10,12 +10,24 @@ install:
 	curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b ${GOPATH_BIN} v${GOLANGCI_VERSION}
         # Install cobra-cli command generator.
 	go install github.com/spf13/cobra-cli@latest
+        # Install Go deadcode check
+	go install golang.org/x/tools/cmd/deadcode@latest
 
 all: clean lint test build
 
 lint:
 	@echo ">>> Performing golang code linting.."
 	golangci-lint run --config=.golangci.yml
+
+lint-deadcode:
+	@echo ">>> Performing deadcode check..."
+        # (i) Run deadcode command to produce output (or abort if it
+        # fails for some reason); (ii) filter output to remove
+        # String() methods; (iii) force non-zero exit code if any
+        # remaining output.
+	@out=$$(deadcode -test ./...) || exit 1; \
+		out=$$(printf '%s\n' "$$out" | grep -v '\.String$$'); \
+		if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 go-lint-apply:
 	@echo ">>> Applying golang code linting fixes..."
