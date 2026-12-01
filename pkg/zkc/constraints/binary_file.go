@@ -407,7 +407,7 @@ func (p *BinaryFile[F, W]) TraceInputs(inputs map[string]bit.Array, cfg vm.Trace
 		// Map for decoded inputs
 		input map[string][]W
 	)
-	// Decode inputs and check everything makes sense.
+	// Decode and validate inputs to check everything makes sense.
 	if input, errs = vm.DecodeOptionalInputs(program, inputs); len(errs) != 0 {
 		return trace.Shard[F]{}, errors.Join(errs...)
 	}
@@ -430,11 +430,7 @@ func (p *BinaryFile[F, W]) TraceInputs(inputs map[string]bit.Array, cfg vm.Trace
 	// Filter out all modules unrelated to the original inputs, as trace
 	// expansion can actually add various modules it thinks are necessary (e.g.
 	// for range checks).
-	shard = trace.FilterShard(shard, func(mid uint) bool {
-		var _, ok = inputs[shard.Module(mid).Name()]
-		// Done
-		return ok
-	})
+	shard = FilterOnInputs(inputs, shard)
 	// Done
 	return shard, nil
 }

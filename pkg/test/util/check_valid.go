@@ -294,19 +294,13 @@ func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test Tes
 		t.Error(errors.Join(errs...))
 		return
 	}
-	// Restrict traces to ensure fair comparison of just those modules in the
+	// Restrict shard to ensure fair comparison of just those modules in the
 	// original inputs map.
 	var (
-		shard = maybeShard.Unwrap()
-		//
-		filteredTrace = trace.FilterShard(shard, func(mid uint) bool {
-			var _, ok = inputs[shard.Module(mid).Name()]
-			//
-			return ok
-		})
+		filteredShard = constraints.FilterOnInputs(inputs, maybeShard.Unwrap())
 	)
 	// Finally, run the equality check
-	checkTracesMatch(t, test, binf.TracingProgram(), tracedInputs, filteredTrace)
+	checkShardsMatch(t, test, binf.TracingProgram(), tracedInputs, filteredShard)
 }
 
 func runTraceDedupTest[F field.Element[F], W vm.Word[W]](t *testing.T, tp vm.Program[W], test TestVector,
@@ -377,8 +371,8 @@ func checkMatchingOutputs(t *testing.T, p vm.Program[vm.Uint], actuals map[strin
 	}
 }
 
-// Check that two traces for the same program are identical.
-func checkTracesMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W],
+// Check that two shards for the same program are identical.
+func checkShardsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W],
 	lhs, rhs trace.Shard[F]) {
 	for i, m := range p.Modules() {
 		var mid = uint(i)
