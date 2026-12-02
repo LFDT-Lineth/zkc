@@ -38,17 +38,11 @@ import (
 // Regardless of version, the file always begins with the ZKBINARY identifier
 // followed by a hand-rolled binary Header.  The encoding of everything after
 // the header is determined by the major version.
-const BINFILE_MAJOR_VERSION uint16 = 1
+const BINFILE_MAJOR_VERSION uint16 = 2
 
 // BINFILE_MINOR_VERSION is the minor version of the binary file format.  Files
 // produced by this implementation may not be readable by older versions.
-//
-// v0.1 added the per-memory timestamp width (issue #2069); v0.2 added the
-// paged flag to MemoryKind. Recompile older binaries containing memories:
-// their payloads do not record whether those memories were paged.  v0.3
-// removed the (unused) stamp flag from register descriptors.  Recompile any
-// older binary: its registers still carry that flag and no longer decode.
-const BINFILE_MINOR_VERSION uint16 = 3
+const BINFILE_MINOR_VERSION uint16 = 0
 
 // ZKC_EXEC is used as the file identifier for binary file types.  This just
 // helps us identify actual binary files from corrupted files.
@@ -76,10 +70,6 @@ type BinaryFile[F field.Element[F], W vm.Word[W]] struct {
 	// Header holds the magic identifier, version numbers, and optional JSON
 	// metadata for the file.
 	header Header
-	// Attributes carry supplementary information that is not required for
-	// constraint checking but may be useful for tooling (e.g. source-column
-	// mappings for debug output).
-	attributes []Attribute
 	// Program is the high-level representation of the "constraints".
 	program vm.Program[vm.Uint]
 	// transformation configuration manages how the bytecode program is lowered
@@ -105,8 +95,8 @@ type BinaryFile[F field.Element[F], W vm.Word[W]] struct {
 // program's field configuration is checked on deserialisation, and for which
 // constraints are subsequently generated.  No pipeline stages are ignored when
 // compiling the derived artifacts --- see WithTransformConfig for that.
-func NewBinaryFile[F field.Element[F], W vm.Word[W]](metadata []byte, attributes []Attribute,
-	program vm.Program[vm.Uint]) *BinaryFile[F, W] {
+func NewBinaryFile[F field.Element[F], W vm.Word[W]](program vm.Program[vm.Uint], metadata ...byte,
+) *BinaryFile[F, W] {
 	//
 	var word W
 	// Sanity check the tracing word has sufficient bandwidth to hold elements
@@ -119,7 +109,6 @@ func NewBinaryFile[F field.Element[F], W vm.Word[W]](metadata []byte, attributes
 	//
 	return &BinaryFile[F, W]{
 		header:                 Header{ZKC_EXEC, BINFILE_MAJOR_VERSION, BINFILE_MINOR_VERSION, metadata},
-		attributes:             attributes,
 		program:                program,
 		transformConfig:        vm.DEFAULT_TRANSFORMS,
 		cachedExecutionProgram: util.None[vm.Program[vm.Uint128]](),
@@ -143,30 +132,10 @@ func (p *BinaryFile[F, W]) WithTransformConfig(config vm.TransformConfig) *Binar
 	return p
 }
 
-// Attributes returns the set of attributes embedded in this binary file.
-func (p *BinaryFile[F, W]) Attributes() []Attribute {
-	return p.attributes
-}
-
 // Header returns the binary file header, which contains the file version and
 // optional metadata.
 func (p *BinaryFile[F, W]) Header() Header {
 	return p.header
-}
-
-// Field returns the field configuration for which this binary file is compiled.
-// The primary purpose of this is to allow sanity check that the fields match
-// between the client and what is embedded in this file.
-func (p *BinaryFile[F, W]) Field() field.Config {
-	return p.program.Field()
-}
-
-// MaxStaticHeight records the maximum height (i.e. number of rows) of static
-// tables used when this binary was compiled.  It must be carried in the file so
-// that constraints regenerated from it match those produced at compile time
-// (the range constraints baked into the machine depend on this value).
-func (p *BinaryFile[F, W]) MaxStaticHeight() uint {
-	return p.program.MaxStaticHeight()
 }
 
 // RawProgram returns the raw bytecode program encoded in this file, which has
@@ -453,10 +422,6 @@ func (p *BinaryFile[F, W]) MarshalBinary() ([]byte, error) {
 	}
 	// Encode header
 	buffer.Write(headerBytes)
-	// Encode attributes
-	if err := gobEncoder.Encode(p.attributes); err != nil {
-		return nil, err
-	}
 	// Encode schema
 	if err := gobEncoder.Encode(&p.program); err != nil {
 		return nil, err
@@ -475,27 +440,27 @@ func (p *BinaryFile[F, W]) UnmarshalBinary(data []byte) error {
 	)
 	//
 	buffer := bytes.NewBuffer(data)
-	// Read header
-	if err = p.header.UnmarshalBinary(buffer); err == nil && p.header.IsCompatible() {
+	// Check magic and read header
+	if !IsBinaryFile(data) {
+		return errors.New("malformed binary file")
+	} else if err = p.header.UnmarshalBinary(buffer); err == nil && p.header.IsCompatible() {
 		// Looks good, proceed.
 		decoder := gob.NewDecoder(buffer)
-		// Proceed to decoding any attributes.
-		if err = decoder.Decode(&p.attributes); err == nil {
-			if err = decoder.Decode(&p.program); err == nil {
-				// Discard the ignores configured against the previous program,
-				// since they are a property of how that program was to be
-				// compiled (see WithIgnores).
-				p.transformConfig = vm.DEFAULT_TRANSFORMS
-				// Discard anything cached against the previous program, since
-				// this file now describes a different one.
-				p.clearCachedArtifacts()
-				// extract modulus defined used for the compiling the given
-				// constraints.
-				var mod = p.program.Field().Modulus()
-				// check for compatible field
-				if modulus.Cmp(mod) != 0 {
-					err = fmt.Errorf("incompatible prime field (0x%s versus 0x%s))", modulus.Text(16), mod.Text(16))
-				}
+		// Proceed to decoding program itself.
+		if err = decoder.Decode(&p.program); err == nil {
+			// Discard the ignores configured against the previous program,
+			// since they are a property of how that program was to be
+			// compiled (see WithIgnores).
+			p.transformConfig = vm.DEFAULT_TRANSFORMS
+			// Discard anything cached against the previous program, since
+			// this file now describes a different one.
+			p.clearCachedArtifacts()
+			// extract modulus defined used for the compiling the given
+			// constraints.
+			var mod = p.program.Field().Modulus()
+			// check for compatible field
+			if modulus.Cmp(mod) != 0 {
+				err = fmt.Errorf("incompatible prime field (0x%s versus 0x%s))", modulus.Text(16), mod.Text(16))
 			}
 		}
 	} else if err == nil {
@@ -553,21 +518,6 @@ func (p *Header) GetMetaData() (typed.Map, error) {
 	}
 	// Attempt to unmarshal metadata bytes
 	return typed.FromJsonBytes(p.MetaData)
-}
-
-// SetMetaData attempts to set the metadata bytes for this header, using a JSON
-// encoding of the given map.  If this fails, an error is returned and the
-// metadata bytes are unaffected.
-func (p *Header) SetMetaData(metadata typed.Map) error {
-	bytes, err := metadata.ToJsonBytes()
-	// Check for error
-	if err != nil {
-		return err
-	}
-	// success
-	p.MetaData = bytes
-	//
-	return nil
 }
 
 // MarshalBinary converts the BinaryFile Header into a sequence of bytes.
@@ -658,28 +608,4 @@ func (p *Header) IsCompatible() bool {
 	return p.Identifier == ZKC_EXEC &&
 		p.MajorVersion == BINFILE_MAJOR_VERSION &&
 		p.MinorVersion <= BINFILE_MINOR_VERSION
-}
-
-// ============================================================================
-
-// Attribute is an extension point for storing arbitrary metadata alongside the
-// compiled schema.  Typical uses include source-to-column mappings and
-// debug/profiling annotations.  Attribute values must be gob-encodable.
-type Attribute interface {
-	// AttributeName returns the name of this attribute.
-	AttributeName() string
-}
-
-// GetAttribute returns the first instance of a given attribute, or nil if none
-// exists.
-func GetAttribute[T Attribute, F field.Element[F], W vm.Word[W]](binf *BinaryFile[F, W]) (T, bool) {
-	var empty T
-	//
-	for _, attr := range binf.attributes {
-		if a, ok := attr.(T); ok {
-			return a, true
-		}
-	}
-	//
-	return empty, false
 }

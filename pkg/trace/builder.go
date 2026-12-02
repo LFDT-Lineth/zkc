@@ -73,22 +73,6 @@ func (p *ModuleBuilder[F]) Append(row ...F) {
 	p.height++
 }
 
-// Name returns the name of this module.
-func (p *ModuleBuilder[F]) Name() string {
-	return p.descriptor.Name
-}
-
-// Descriptor returns the descriptor of this module.
-func (p *ModuleBuilder[F]) Descriptor() ModuleDescriptor {
-	return p.descriptor
-}
-
-// Height returns the height of this module, meaning the number of assigned
-// rows.
-func (p *ModuleBuilder[F]) Height() uint {
-	return p.height
-}
-
 // Width returns the number of columns in this module.
 func (p *ModuleBuilder[F]) Width() uint {
 	return uint(len(p.descriptor.Columns))

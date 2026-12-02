@@ -14,7 +14,6 @@ package zkc
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	log "github.com/sirupsen/logrus"
@@ -121,17 +120,6 @@ func GetFlag(cmd *cobra.Command, flag string) bool {
 	return r
 }
 
-// GetInt gets an expectedsigned integer, or panic if an error arises.
-func GetInt(cmd *cobra.Command, flag string) int {
-	r, err := cmd.Flags().GetInt(flag)
-	if err != nil {
-		fmt.Println(err)
-		log.Exit(3)
-	}
-
-	return r
-}
-
 // GetUint gets an expected unsigned integer, or panic if an error arises.
 func GetUint(cmd *cobra.Command, flag string) uint {
 	r, err := cmd.Flags().GetUint(flag)
@@ -162,28 +150,5 @@ func GetStringArray(cmd *cobra.Command, flag string) []string {
 		log.Exit(4)
 	}
 
-	return r
-}
-
-// GetIntArray gets an expected int array, or panic if an error arises.
-func GetIntArray(cmd *cobra.Command, flag string) []int {
-	tmp, err := cmd.Flags().GetStringArray(flag)
-	if err != nil {
-		fmt.Println(err)
-		log.Exit(4)
-	}
-	//
-	r := make([]int, len(tmp))
-	//
-	for i, str := range tmp {
-		ith, err := strconv.ParseInt(str, 16, 8)
-		// Error check
-		if err != nil {
-			panic(err.Error())
-		}
-		//
-		r[i] = int(ith)
-	}
-	//
 	return r
 }

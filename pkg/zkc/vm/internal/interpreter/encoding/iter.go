@@ -103,14 +103,3 @@ func (p *Operands) NextOperand() (base, n uint16, isConst bool) {
 	//
 	return base, l &^ flag, l&flag != 0
 }
-
-// OpIterToArray extracts n elements from the given iterator into an array.
-func OpIterToArray[T uint8 | uint16](iter Operands) []T {
-	var arr = make([]T, iter.count)
-	//
-	for i := range iter.count {
-		arr[i] = T(iter.Next())
-	}
-	///
-	return arr
-}

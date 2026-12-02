@@ -13,8 +13,6 @@
 package array
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
 )
 
@@ -49,39 +47,4 @@ type MutArray[T any] interface {
 	Height() uint
 	// Set value at given row
 	Set(uint, T)
-}
-
-// writeUvarint writes an unsigned varint into the given buffer.
-func writeUvarint(buffer *bytes.Buffer, value uint64) {
-	var bytes [binary.MaxVarintLen64]byte
-	//
-	n := binary.PutUvarint(bytes[:], value)
-	buffer.Write(bytes[:n])
-}
-
-// readUvarint reads an unsigned varint from the given buffer.
-func readUvarint(buffer *bytes.Buffer) (uint64, error) {
-	return binary.ReadUvarint(buffer)
-}
-
-// writeWordBytes writes a word into the given buffer as a length-prefixed
-// sequence of raw bytes.
-func writeWordBytes(buffer *bytes.Buffer, bytes []byte) {
-	writeUvarint(buffer, uint64(len(bytes)))
-	buffer.Write(bytes)
-}
-
-// readWordBytes reads a length-prefixed sequence of raw bytes (as written by
-// writeWordBytes) from the given buffer.
-func readWordBytes(buffer *bytes.Buffer) ([]byte, error) {
-	length, err := readUvarint(buffer)
-	//
-	if err != nil {
-		return nil, err
-	} else if length > uint64(buffer.Len()) {
-		return nil, fmt.Errorf("word length %d exceeds remaining bytes %d", length, buffer.Len())
-	}
-	// Observe bytes must be cloned, since the slice returned by Next is only
-	// valid until the next buffer operation.
-	return bytes.Clone(buffer.Next(int(length))), nil
 }

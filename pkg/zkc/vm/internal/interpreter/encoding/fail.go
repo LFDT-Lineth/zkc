@@ -26,13 +26,6 @@ func Fail[W word.Word[W]](p *bytecode.Fail[W], env Environment[W]) []uint32 {
 	return encodeFail_n(util.Cast[uint16](index), p.Sources)
 }
 
-// DecodeFail decodes a fail instruction, returning the index of its formatted
-// chunks, an iterator over its source register vectors and the instruction
-// width.
-func DecodeFail(pc uint32, codes []uint32) (index uint, sources Operands, n uint32) {
-	return decodeFail_n(pc, codes)
-}
-
 // ============================================================================
 // Fail instruction. Format of this instruction is:
 //
@@ -82,21 +75,4 @@ func encodeFail_n(index uint16, sources []RegisterVector) []uint32 {
 	)
 	//
 	return append(codes, PackBytesIntoCodes(bytes)...)
-}
-
-// decodeFail_n decodes the operands of a fail instruction.
-func decodeFail_n(pc uint32, codes []uint32) (index uint, sources Operands, n uint32) {
-	var nops = 2 * uint(codes[pc]>>24)
-	//
-	if IsWideForm(pc, codes) {
-		index = uint(codes[pc+1]) & 0xffff
-		sources = NewWideOperands(0, nops, codes[pc+2:])
-		n = 2 + NumCodesPackedWide(nops)
-	} else {
-		index = uint(codes[pc]>>8) & 0xffff
-		sources = NewOperands(0, nops, codes[pc+1:])
-		n = 1 + NumCodesPackedSmall(nops)
-	}
-	//
-	return index, sources, n
 }

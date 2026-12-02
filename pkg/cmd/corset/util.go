@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
@@ -34,17 +33,6 @@ func GetFlag(cmd *cobra.Command, flag string) bool {
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
-	}
-
-	return r
-}
-
-// GetInt gets an expectedsigned integer, or panic if an error arises.
-func GetInt(cmd *cobra.Command, flag string) int {
-	r, err := cmd.Flags().GetInt(flag)
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(3)
 	}
 
 	return r
@@ -69,40 +57,6 @@ func GetString(cmd *cobra.Command, flag string) string {
 		os.Exit(4)
 	}
 
-	return r
-}
-
-// GetStringArray gets an expected string array, or panic if an error arises.
-func GetStringArray(cmd *cobra.Command, flag string) []string {
-	r, err := cmd.Flags().GetStringArray(flag)
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(4)
-	}
-
-	return r
-}
-
-// GetIntArray gets an expected int array, or panic if an error arises.
-func GetIntArray(cmd *cobra.Command, flag string) []int {
-	tmp, err := cmd.Flags().GetStringArray(flag)
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(4)
-	}
-	//
-	r := make([]int, len(tmp))
-	//
-	for i, str := range tmp {
-		ith, err := strconv.ParseInt(str, 16, 8)
-		// Error check
-		if err != nil {
-			panic(err.Error())
-		}
-		//
-		r[i] = int(ith)
-	}
-	//
 	return r
 }
 

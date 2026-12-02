@@ -31,7 +31,7 @@ import (
 //     declared bit-width (e.g. 8 for a u8).  For a FieldElement leaf this is
 //     math.MaxUint, signalling that the register should be allocated as a
 //     "native" register (i.e. one backed by a field element with no fixed
-//     bit-width — see register.NewNative / register.IsNative).
+//     bit-width — see register.IsNative).
 //
 // NOTE: should a typing cycle exist involving the given type, then this will
 // enter an infinite loop.

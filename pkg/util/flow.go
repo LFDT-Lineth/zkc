@@ -58,12 +58,6 @@ type FlowGraph struct {
 	ranges []Range
 }
 
-// NewFlowGraph constructs a FlowGraph from the given ranges, one column per
-// range in the order provided.
-func NewFlowGraph(ranges ...Range) FlowGraph {
-	return FlowGraph{ranges}
-}
-
 // Add appends a new range (column) spanning rows start..finish (inclusive).
 func (p *FlowGraph) Add(start, finish uint) {
 	p.ranges = append(p.ranges, Range{start, finish})

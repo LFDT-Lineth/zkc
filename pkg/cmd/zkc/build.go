@@ -64,7 +64,7 @@ func Build[F field.Element[F], W vm.Word[W]](build BuildConfig, args ...string,
 			metadata = build.metadata.UnwrapOr(binf.Header().MetaData)
 		)
 		// Single (binary) file supplied
-		return nil, constraints.NewBinaryFile[F, W](metadata, binf.Attributes(), binf.RawProgram()).
+		return nil, constraints.NewBinaryFile[F, W](binf.RawProgram(), metadata...).
 			WithTransformConfig(build.transformConfig)
 	}
 	// Compile source files, or print errors
@@ -81,6 +81,6 @@ func Build[F field.Element[F], W vm.Word[W]](build BuildConfig, args ...string,
 		log.Exit(4)
 	}
 	//
-	return &prog, constraints.NewBinaryFile[F, W](build.metadata.UnwrapOr(nil), nil, raw).
+	return &prog, constraints.NewBinaryFile[F, W](raw, build.metadata.UnwrapOr(nil)...).
 		WithTransformConfig(build.transformConfig)
 }

@@ -44,17 +44,6 @@ func Cat[W word.Word[W]](p *bytecode.Cat[W]) []uint32 {
 	}
 }
 
-// DecodeCat decodes a concatenation instruction at the given program counter.
-func DecodeCat[W word.Word[W]](pc uint32, codes []uint32) (Bytecode[W], uint32) {
-	var (
-		tIter, sIter, n = DecodeRegisterLists(pc, codes)
-		targets         = OpIterToArray[uint16](tIter)
-		sources         = OpIterToArray[uint16](sIter)
-	)
-	//
-	return &bytecode.Cat[W]{Targets: targets, Sources: sources}, n
-}
-
 // ============================================================================
 // CAT_2n1 instruction: the dedicated two-target, one-source form of CAT.
 // Format of this instruction is:
