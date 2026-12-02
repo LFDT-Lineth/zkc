@@ -30,11 +30,6 @@ type SymbolRule[T comparable] func(string) (T, bool, error)
 // form.
 type ListRule[T comparable] func(*List) (T, []source.SyntaxError)
 
-// BinaryRule is a binary translator is a wrapper for translating lists which must
-// have exactly two symbol arguments.  The wrapper takes care of
-// ensuring sufficient arguments are given, etc.
-type BinaryRule[T comparable] func(string, string) (T, error)
-
 // RecursiveRule is a recursive translator is a wrapper for translating lists whose
 // elements can be built by recursively reusing the enclosing
 // translator.
@@ -145,36 +140,6 @@ func (p *Translator[T]) createRecursiveListRule(t RecursiveRule[T]) ListRule[T] 
 		}
 		// Error case
 		return empty, errors
-	}
-}
-
-// AddBinaryRule .
-func (p *Translator[T]) AddBinaryRule(name string, t BinaryRule[T]) {
-	var empty T
-	//
-	p.lists[name] = func(l *List) (T, []source.SyntaxError) {
-		if len(l.Elements) != 3 {
-			// Should be unreachable.
-			return empty, p.SyntaxErrors(l, "Incorrect number of arguments")
-		}
-
-		lhs, ok1 := any(l.Elements[1]).(*Symbol)
-		rhs, ok2 := any(l.Elements[2]).(*Symbol)
-
-		var msg string
-
-		if ok1 && ok2 {
-			term, err := t(lhs.Value, rhs.Value)
-			if err == nil {
-				return term, nil
-			}
-			// Adorn error
-			msg = err.Error()
-		} else {
-			msg = fmt.Sprintf("Binary list malformed (%t,%t)", ok1, ok2)
-		}
-		// error
-		return empty, p.SyntaxErrors(l, msg)
 	}
 }
 

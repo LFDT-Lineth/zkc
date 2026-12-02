@@ -49,19 +49,11 @@ type TestVector struct {
 	data map[string]bit.Array
 }
 
-// CompileZkc compiles a single zkc source file, potentially producing errors.
-// This includes the validation phase, the code generation phase and the
-// AIR-level artifact validation (module reachability) performed by the zkc
-// compile command.
-func CompileZkc(field field.Config, srcfile source.File) []source.SyntaxError {
-	return CompileZkcWith(codegen.DEFAULT_CONFIG.Field(field), srcfile)
-}
-
-// CompileZkcWith compiles a single zkc source file under a given codegen
+// CompileZkc compiles a single zkc source file under a given codegen
 // configuration, potentially producing errors.  This includes the validation
 // phase, the code generation phase and the AIR-level artifact validation
 // (module reachability) performed by the zkc compile command.
-func CompileZkcWith(config codegen.Config, srcfile source.File) []source.SyntaxError {
+func CompileZkc(config codegen.Config, srcfile source.File) []source.SyntaxError {
 	program, srcmaps, errors := compiler.Compile(config.GetField(), config.GetMaxStaticHeight(), srcfile)
 	if len(errors) == 0 {
 		var vmProgram vm.Program[vm.Uint]
@@ -110,7 +102,7 @@ func checkZkcModuleReachabilityFor[F field.Element[F], W vm.Word[W]](program ast
 	srcmaps source.Maps[any], vmProgram vm.Program[vm.Uint]) []source.SyntaxError {
 	var (
 		errors []source.SyntaxError
-		binf   = constraints.NewBinaryFile[F, W](nil, nil, vmProgram)
+		binf   = constraints.NewBinaryFile[F, W](vmProgram)
 	)
 	//
 	for _, name := range constraints.UnreachableModules(binf.AirConstraints()) {
@@ -229,7 +221,7 @@ func marshallUnmarshallMachine(m vm.Program[vm.Uint], f field.Config) vm.Program
 
 func roundTripMachine[F field.Element[F], W vm.Word[W]](prog vm.Program[vm.Uint]) vm.Program[vm.Uint] {
 	var (
-		original = constraints.NewBinaryFile[F, W](nil, nil, prog)
+		original = constraints.NewBinaryFile[F, W](prog)
 		decoded  constraints.BinaryFile[F, W]
 	)
 	//

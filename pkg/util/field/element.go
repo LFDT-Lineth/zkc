@@ -72,17 +72,6 @@ func BigInt[F Element[F]](val big.Int) F {
 	return element
 }
 
-// BigInts constructs an array of field elements from a given array of big.Int.
-func BigInts[F Element[F]](values []big.Int) []F {
-	var elements = make([]F, len(values))
-	//
-	for i, val := range values {
-		elements[i] = BigInt[F](val)
-	}
-	//
-	return elements
-}
-
 // Uint1 construct a field element from a boolean value, where false returns 0
 // and true returns 1.
 func Uint1[F Element[F]](val bool) F {
@@ -100,13 +89,6 @@ func Uint64[F Element[F]](val uint64) F {
 	var element F
 	//
 	return element.SetUint64(val)
-}
-
-// FromBigEndianBytes constructs a word from an array of bytes given in big endian order.
-func FromBigEndianBytes[F Element[F]](bytes []byte) F {
-	var element F
-	//
-	return element.SetBytes(bytes)
 }
 
 // TwoPowN constructs a field element representing 2^n

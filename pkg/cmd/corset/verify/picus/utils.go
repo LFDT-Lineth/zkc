@@ -12,12 +12,6 @@ func ModulusOf[F field.Element[F]]() *big.Int {
 	return z.Modulus()
 }
 
-// Zero gets the additive identity of F.
-func Zero[F field.Element[F]]() F {
-	var z F
-	return z.SetUint64(0)
-}
-
 // MaxValueBig returns (1<<bitwidth) - 1 as a `*big.Int`.
 func MaxValueBig(bitwidth int) *big.Int {
 	if bitwidth < 0 {

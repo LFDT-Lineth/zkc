@@ -101,8 +101,6 @@ type TraceConfig struct {
 	// parallel.  This should be the default, but a sequential option is
 	// retained for debugging purposes.
 	parallel bool
-	// Specifies the maximum size of any dispatched batch.
-	batchSize uint
 	// Specifies whether or not to use gogen and (if so) which executor to use.
 	gogen util.Option[*GoGenManager]
 	// Determines how much front padding is added to the generated trace (see
@@ -114,20 +112,12 @@ type TraceConfig struct {
 
 // DEFAULT_TRACE_CONFIG defines a default configuration for tracing.
 var DEFAULT_TRACE_CONFIG = TraceConfig{
-	parallel: true, batchSize: 1024, gogen: util.None[*GoGenManager](), paddingStrategy: ir.NextPowerOfTwoPadding}
+	parallel: true, gogen: util.None[*GoGenManager](), paddingStrategy: ir.NextPowerOfTwoPadding}
 
 // WithParallelism updates a given builder configuration to allow trace expansion to be
 // performed concurrently (or not).
 func (tb TraceConfig) WithParallelism(flag bool) TraceConfig {
 	tb.parallel = flag
-	//
-	return tb
-}
-
-// WithBatchSize sets the maximum number of batches to run in parallel during trace
-// expansion.
-func (tb TraceConfig) WithBatchSize(batchSize uint) TraceConfig {
-	tb.batchSize = batchSize
 	//
 	return tb
 }
@@ -170,9 +160,4 @@ func (tb TraceConfig) PaddingStrategy() ir.PaddingStrategy {
 // Parallelism checks whether parallelism is enabled for this builder.
 func (tb TraceConfig) Parallelism() bool {
 	return tb.parallel
-}
-
-// BatchSize returns the configured batch size for this builder.
-func (tb TraceConfig) BatchSize() uint {
-	return tb.batchSize
 }

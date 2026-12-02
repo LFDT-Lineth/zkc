@@ -51,7 +51,7 @@ type RandomAccess[W word.Word[W]] struct {
 func (ram *RandomAccess[W]) Read(address uint64) (W, error) {
 	var curr = ram.data[address]
 	// A read stores the value back unchanged, re-stamped with this access's time.
-	ram.data[address] = TimestampedCell[W]{timestamp: ram.timestamp, value: curr.value}
+	ram.data[address] = NewTimestampedCell(curr.value, ram.timestamp)
 	//
 	if ram.logging {
 		// Write-side only; the read-side is reconstructed at trace time by a
@@ -71,7 +71,7 @@ func (ram *RandomAccess[W]) Read(address uint64) (W, error) {
 func (ram *RandomAccess[W]) Write(address uint64, newValue W) error {
 	var curr = ram.data[address]
 	//
-	ram.data[address] = TimestampedCell[W]{timestamp: ram.timestamp, value: newValue}
+	ram.data[address] = NewTimestampedCell(newValue, ram.timestamp)
 	//
 	if ram.logging {
 		ram.accessLog.Write(address, curr.timestamp, ram.timestamp, curr.value, newValue)
@@ -153,7 +153,7 @@ func (ram *RandomAccess[W]) Initialise(contents []W) {
 	cells := make([]TimestampedCell[W], len(contents))
 	//
 	for i, value := range contents {
-		cells[i] = TimestampedCell[W]{value: value}
+		cells[i] = NewTimestampedCell(value, 0)
 	}
 	//
 	ram.StaticArray.Initialise(cells)

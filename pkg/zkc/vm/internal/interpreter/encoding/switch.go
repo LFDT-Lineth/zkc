@@ -130,8 +130,3 @@ func Switch[W word.Word[W]](pc Address, p *bytecode.Switch[W], env Environment[W
 	//
 	return append(codes, PackShortsIntoCodes(skips)...)
 }
-
-// DecodeSkipTable decodes an SMW instruction at the given program counter.
-func DecodeSkipTable[W word.Word[W]](pc uint32, codes []uint32) (Bytecode[W], uint32) {
-	panic("not efficient")
-}

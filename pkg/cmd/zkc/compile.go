@@ -14,6 +14,7 @@ package zkc
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/cmd/corset/debug"
@@ -77,6 +78,9 @@ type CompileConfig struct {
 	air bool
 	// indicates whether or not to show excetion (i.e. fast mode) program.
 	fast bool
+	// indicates whether or not to print metadata associated with the binary
+	// constraints file.
+	metadata bool
 	// indicates whether or not to print summary statistics about the generated
 	// AIR schema.
 	stats bool
@@ -110,6 +114,7 @@ func runCompileCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []
 	config.mir = GetFlag(cmd, "mir")
 	config.air = GetFlag(cmd, "air")
 	config.fast = GetFlag(cmd, "fast")
+	config.metadata = GetFlag(cmd, "metadata")
 	config.stats = GetFlag(cmd, "stats")
 	config.order = GetString(cmd, "order")
 	config.packedLookups = GetUint(cmd, "packed-lookup")
@@ -189,7 +194,7 @@ func validateArtifacts[F field.Element[F], W vm.Word[W]](bf *constraints.BinaryF
 func printArtifacts[F field.Element[F], W vm.Word[W]](ast *ast.Program, bf *constraints.BinaryFile[F, W],
 	config CompileConfig) {
 	// Determine whether or not to print the IR
-	var ir = !(config.ast || config.mir || config.air || config.stats)
+	var ir = !(config.ast || config.mir || config.air || config.stats || config.metadata)
 	// Abstract Syntax Tree
 	if config.ast && ast != nil {
 		writeAbstractSyntaxTree(*ast)
@@ -215,6 +220,10 @@ func printArtifacts[F field.Element[F], W vm.Word[W]](ast *ast.Program, bf *cons
 	if config.air {
 		debug.PrintAnySchema(bf.AirConstraints(), 80, config.verbose)
 	}
+	// Print meta-data (if requested)
+	if config.metadata {
+		printBinaryFileHeader(bf)
+	}
 	// Summary statistics
 	if config.stats {
 		if !ValidStatsOrder(config.order) {
@@ -231,6 +240,46 @@ func printArtifacts[F field.Element[F], W vm.Word[W]](ast *ast.Program, bf *cons
 			vm.DEFAULT_TRANSFORMS.Ignore("split-registers").Validate(false))
 		// Print stats
 		PrintCompileStats(bf.AirConstraints(), preSplit, config.order, config.packedLookups, config.statsMatrix)
+	}
+}
+
+func printBinaryFileHeader[F field.Element[F], W vm.Word[W]](binf *constraints.BinaryFile[F, W]) {
+	header := binf.Header()
+	//
+	fmt.Printf("Format: %d.%d\n", header.MajorVersion, header.MinorVersion)
+	// Attempt to parse metadata
+	metadata, err := header.GetMetaData()
+	//
+	if err != nil {
+		fmt.Println(err.Error())
+		os.Exit(1)
+	} else if !metadata.IsEmpty() {
+		fmt.Println("Metadata:")
+		//
+		printTypedMetadata(1, metadata)
+	}
+}
+
+func printTypedMetadata(indent uint, metadata typed.Map) {
+	for _, k := range metadata.Keys() {
+		printIndent(indent)
+		//
+		if val, ok := metadata.String(k); ok {
+			fmt.Printf("%s: %s\n", k, val)
+		} else if val, ok := metadata.Map(k); ok {
+			fmt.Printf("%s:\n", k)
+			printTypedMetadata(indent+1, val)
+		} else if metadata.Nil(k) {
+			fmt.Printf("%s: (nil)\n", k)
+		} else {
+			fmt.Printf("%s: ???\n", k)
+		}
+	}
+}
+
+func printIndent(indent uint) {
+	for i := uint(0); i < indent; i++ {
+		fmt.Print("\t")
 	}
 }
 
@@ -827,6 +876,7 @@ func init() {
 	compileCmd.Flags().Bool("raw", false, "Output raw Intermediate (Bytecode) Representation (IR)")
 	compileCmd.Flags().Bool("mir", false, "Output Mid-Level Intermediate Representation (MIR)")
 	compileCmd.Flags().Bool("air", false, "Output Arithmetic Intermediate Representation (AIR)")
+	compileCmd.Flags().Bool("metadata", false, "Output embedded metadata")
 	compileCmd.Flags().Bool("stats", false, "Output summary statistics")
 	compileCmd.Flags().Bool("fast", false, "Fast-mode execution (no tracing, no constraints)")
 	compileCmd.Flags().Bool("show-skips", true, "Show skip arrows explicitly")

@@ -43,11 +43,6 @@ type ModuleFilter interface {
 
 type defaultFilter struct{}
 
-// DefaultTraceFilter constructs a default filter which filters nothing.
-func DefaultTraceFilter() TraceFilter {
-	return &defaultFilter{}
-}
-
 // DefaultModuleFilter constructs a default column filter which filters nothing.
 func DefaultModuleFilter() ModuleFilter {
 	return &defaultFilter{}

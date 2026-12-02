@@ -91,24 +91,9 @@ func NewPred[F field.Element[F]](op RelOp, left Expr[F], right Expr[F]) *Pred[F]
 	}
 }
 
-// NewLt builds (< left right)
-func NewLt[F field.Element[F]](left Expr[F], right Expr[F]) *Pred[F] {
-	return NewPred[F](opLt, left, right)
-}
-
-// NewGt builds (> left right)
-func NewGt[F field.Element[F]](left Expr[F], right Expr[F]) *Pred[F] {
-	return NewPred[F](opGt, left, right)
-}
-
 // NewLeq builds (<= left right)
 func NewLeq[F field.Element[F]](left Expr[F], right Expr[F]) *Pred[F] {
 	return NewPred[F](opLe, left, right)
-}
-
-// NewGeq builds (>= left right)
-func NewGeq[F field.Element[F]](left Expr[F], right Expr[F]) *Pred[F] {
-	return NewPred[F](opGe, left, right)
 }
 
 // NewEq builds (= left right)

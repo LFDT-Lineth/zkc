@@ -13,7 +13,6 @@
 package mirc
 
 import (
-	"fmt"
 	"math"
 	"math/big"
 	"slices"
@@ -314,29 +313,4 @@ func splitConstant(constant big.Int, widths []uint) []big.Int {
 	}
 	//
 	return limbs
-}
-
-// this is primarily for debugging purposes
-// nolint
-func groupId2String[F field.Element[F]](reader RegisterReader[F]) func(dfa.BranchId) string {
-	return func(gid dfa.BranchId) string {
-		var (
-			rid   = register.NewId(uint(gid.Id))
-			first = reader.Register(rid).Name()
-			id    string
-		)
-		//
-		if gid.Width == 1 {
-			id = first
-		} else {
-			last := reader.Register(register.NewId(rid.Unwrap() + gid.Width - 1)).Name()
-			id = fmt.Sprintf("{%s..%s}", first, last)
-		}
-		//
-		if gid.Forwarding {
-			return id
-		}
-		//
-		return fmt.Sprintf("'%s", id)
-	}
 }

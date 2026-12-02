@@ -185,7 +185,7 @@ func runExecutionTest[F field.Element[F], W vm.Word[W]](t *testing.T, p vm.Progr
 		// decode inputs / outputs
 		inputs, _ = vm.FilterInputs(p, test.data)
 		// construct binary file
-		binf = constraints.NewBinaryFile[F, W](nil, nil, p)
+		binf = constraints.NewBinaryFile[F, W](p)
 		// Execute the test
 		actuals, errs = binf.Execute(inputs, cfg)
 		// Record whether test accepted or not.
@@ -235,7 +235,7 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 	//
 	var (
 		// construct binary file
-		binf = constraints.NewBinaryFile[F, W](nil, nil, p)
+		binf = constraints.NewBinaryFile[F, W](p)
 		// decode inputs / outputs
 		inputs, _ = vm.FilterInputs(p, test.data)
 		// generate trace

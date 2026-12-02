@@ -111,7 +111,7 @@ func (p *PagedRandomAccess[W]) Initialise(contents []W) {
 		)
 		//
 		for i := range n {
-			page[i] = TimestampedCell[W]{value: contents[i]}
+			page[i] = NewTimestampedCell(contents[i], 0)
 		}
 		//
 		p.pages = append(p.pages, page)
@@ -137,7 +137,7 @@ func (p *PagedRandomAccess[W]) Read(address uint64) (W, error) {
 		curr       = p.pages[pageNum][pageOffset]
 	)
 	// Re-stamp the cell (value unchanged).
-	p.pages[pageNum][pageOffset] = TimestampedCell[W]{timestamp: p.timestamp, value: curr.value}
+	p.pages[pageNum][pageOffset] = NewTimestampedCell(curr.value, p.timestamp)
 	//
 	if p.logging {
 		// Write-side only; the read-side is reconstructed at trace time by a
@@ -162,7 +162,7 @@ func (p *PagedRandomAccess[W]) Write(address uint64, value W) error {
 		curr       = p.pages[pageNum][pageOffset]
 	)
 	//
-	p.pages[pageNum][pageOffset] = TimestampedCell[W]{timestamp: p.timestamp, value: value}
+	p.pages[pageNum][pageOffset] = NewTimestampedCell(value, p.timestamp)
 	//
 	if p.logging {
 		p.accessLog.Write(address, curr.timestamp, p.timestamp, curr.value, value)

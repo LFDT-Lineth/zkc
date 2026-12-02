@@ -144,5 +144,3 @@ type ColumnDescriptor struct {
 func NewColumnDescriptor(name string, bitwidth util.Option[uint]) ColumnDescriptor {
 	return ColumnDescriptor{name, bitwidth}
 }
-
-var traceBinaryMagic = []byte{'r', 't', 'r', 'a', 'c', 'e', 0, 2}
