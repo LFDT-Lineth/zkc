@@ -22,11 +22,13 @@ import (
 // ShardingStrategy is used to configure parallel tracing.
 type ShardingStrategy = descriptor.ShardingStrategy
 
-// NewShardingStrategy constructs a simple strategy which splits the trace into
-// some number of shards, where each shard represents at most n executions of
-// the given function.
-func NewShardingStrategy(fun string, n uint64) ShardingStrategy {
-	return ShardingStrategy{ShardFunction: fun, ShardSteps: n}
+// NewStaticShardingStrategy constructs a simple strategy which splits the trace
+// into some number of shards, where each shard represents at most n executions
+// of the given function.  More specifically, "first" determines the number of
+// execution steps for the first shard, whilst "rest" determines the number for
+// all remaining shards.
+func NewStaticShardingStrategy(fun string, first, rest uint64) ShardingStrategy {
+	return descriptor.NewStaticShardingStrategy(fun, first, rest)
 }
 
 // CheckPointer extends a given sharding strategy with a given function
@@ -36,11 +38,11 @@ type CheckPointer struct {
 	// Checkpoint handler is triggered on every checkpoint generated, as they
 	// are generated.  Thus, some checkpoints will be generated even if
 	// execution eventually leads to a failure.
-	checkpoint func(checkpoint.CheckPoint)
+	checkpoint func(uint64, checkpoint.CheckPoint)
 }
 
 // NewCheckPointer associates a checkpointing function with a given sharding strategy.
-func NewCheckPointer(strategy ShardingStrategy, handler func(checkpoint.CheckPoint)) CheckPointer {
+func NewCheckPointer(strategy ShardingStrategy, handler func(uint64, checkpoint.CheckPoint)) CheckPointer {
 	return CheckPointer{strategy, handler}
 }
 

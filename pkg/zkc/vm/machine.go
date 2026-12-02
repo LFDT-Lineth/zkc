@@ -37,10 +37,9 @@ type Core[W Word[W]] interface {
 	// Execute the machine for the given number of steps, returning the actual
 	// number of steps executed and an error (if execution failed).
 	Execute(steps uint64) (uint64, error)
-	// Return array of (non-static) input memories
-	Inputs() iter.Iterator[interpreter.InputOutput[W]]
-	// Return array of output memories
-	Outputs() iter.Iterator[interpreter.InputOutput[W]]
+	// Return raw contents of output memories.  Observe that, for a given output
+	// memory, the returned array aliases the internal contents of that memory.
+	Outputs() map[string][]W
 	// Restore this machine from a given checkpoint.  This does not continue
 	// executiong, but simply initialises the machine state to match the
 	// checkpoint.
@@ -65,7 +64,7 @@ type ProgramPoint = descriptor.ProgramPoint
 // internal machine failure which is not expected (and signals some kind of bug
 // somewhere).  The traceable flag holds when the given execution can be traced
 // (i.e. when no errors in the latter category arise).
-func BootAndExecute[W Word[W], M Core[W]](m M, input map[string]bit.Array, n uint64,
+func BootAndExecute[W Word[W], M Core[W]](pr Program[W], m M, input map[string]bit.Array, n uint64,
 ) (output map[string]bit.Array, traceable bool, errs []error) {
 	//
 	var (
@@ -74,7 +73,7 @@ func BootAndExecute[W Word[W], M Core[W]](m M, input map[string]bit.Array, n uin
 		stats  = util.NewPerfStats()
 	)
 	// Execute machine in chunks of 1K steps
-	if inputs, errs = DecodeInputs(m, input); len(errs) != 0 {
+	if inputs, errs = DecodeInputs(pr, input); len(errs) != 0 {
 		return nil, false, errs
 	}
 	// Boot & execute
@@ -85,7 +84,7 @@ func BootAndExecute[W Word[W], M Core[W]](m M, input map[string]bit.Array, n uin
 		// Recognised failures don't prevent tracing.
 		_, traceable = err.(*Failure)
 	} else {
-		output = EncodeOutputs(m)
+		output, errs = EncodeOutputs(pr, m.Outputs())
 		traceable = true
 	}
 	// Log stats
@@ -99,7 +98,7 @@ func BootAndExecute[W Word[W], M Core[W]](m M, input map[string]bit.Array, n uin
 // checkpoints, the final outputs, an indication as to whether this execution can
 // be traced, and any errors arising.
 func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strategy CheckPointer,
-) (outputs map[string]bit.Array, traceable bool, errors []error) {
+) (output map[string]bit.Array, traceable bool, errors []error) {
 	var (
 		err   error
 		fid   uint16
@@ -107,8 +106,8 @@ func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strate
 		stats = util.NewPerfStats()
 		// record how many checkpoints
 		nCheckpoints uint
-		// specify how many steps each shard will be
-		clk = util.NewCounter(strategy.ShardSteps)
+		nShardSteps  uint64
+		clocked      = strategy.Clock()
 		//
 		inputs map[string][]W
 	)
@@ -123,24 +122,29 @@ func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strate
 	// frequently this actually fires: it triggers every interval entries of fn.
 	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
 		// Only record once every interval-th invocation of fn.
-		if entry && clk.Tick() {
+		if entry && clocked() {
 			// Apply next checkpoint
-			strategy.checkpoint(bci.CheckPoint())
+			strategy.checkpoint(nShardSteps+1, bci.CheckPoint())
 			// Increase count of checkpoints
 			nCheckpoints++
+			// Reset shard steps
+			nShardSteps = 0
+		} else if entry {
+			// Count step towards current shard.
+			nShardSteps++
 		}
 		// Don't interrupt
 		return false
 	})
 	// Decode inputs and boot machine
-	if inputs, errors = DecodeInputs(bci, in); len(errors) != 0 {
+	if inputs, errors = DecodeInputs(pr, in); len(errors) != 0 {
 		return nil, false, errors
 	} else if err := bci.Boot("main", inputs); err != nil {
 		return nil, false, append(errors, err)
 	}
 	// Set initial checkpoint to from beginning of execution until the first
 	// time the target function is executed.
-	strategy.checkpoint(bci.CheckPoint())
+	strategy.checkpoint(0, bci.CheckPoint())
 	// Execute machine to generate checkpoints
 	if steps, err = ExecuteAll(bci, math.MaxUint); err != nil {
 		errors = append(errors, err)
@@ -148,13 +152,13 @@ func BootAndCheckpoint[W Word[W]](pr Program[W], in map[string]bit.Array, strate
 		_, traceable = err.(*Failure)
 	} else {
 		// Encode outputs
-		outputs = EncodeOutputs(bci)
+		output, errors = EncodeOutputs(pr, bci.Outputs())
 		traceable = true
 	}
 	// Log stats
 	stats.Log(fmt.Sprintf("Machine execution (%d steps, %d checkpoints)", steps, nCheckpoints))
 	// Done
-	return outputs, traceable, errors
+	return output, traceable, errors
 }
 
 // BootAndTrace boots a machine from the given inputs and traces according to
@@ -177,7 +181,7 @@ func BootAndTrace[W Word[W], F Element[F], T Tracer[W, F, T]](pr Program[W], inp
 	// construct tracing interpreter
 	bci := constructTracingInterpreter(pr, tracer)
 	// Execute machine in chunks of 1K steps
-	if output, traceable, errs = BootAndExecute(bci, input, math.MaxUint); !traceable {
+	if output, traceable, errs = BootAndExecute(pr, bci, input, math.MaxUint); !traceable {
 		return util.None[Shard[F]](), nil, errs
 	}
 	//
@@ -299,106 +303,116 @@ func FilterInputs[W Word[W], T any](p Program[W], input map[string]T) (map[strin
 	return inputs, ignores
 }
 
-// DecodeInputsOutputs decodes  given set of input and output bytes
-// appropriately for the given machine.  If there are unknown or conflicting
-// inputs, then errors are returned.
-func DecodeInputsOutputs[W Word[W]](program descriptor.Program[W], data map[string]bit.Array,
-) (inputs, outputs map[string][]W, errs []error) {
-	//
-	var visited = make(map[string]bool)
-	//
-	inputs = make(map[string][]W)
-	outputs = make(map[string][]W)
-	// scan input modules
-	for iter := program.Inputs(); iter.HasNext(); {
-		var input = iter.Next()
-		// Record visited information
-		visited[input.Name()] = true
-		//
-		if bits, ok := data[input.Name()]; !ok {
-			errs = append(errs, fmt.Errorf("missing input \"%s\"", input.Name()))
-		} else if !BitsAligned(bits, input) {
-			errs = append(errs, fmt.Errorf("input \"%s\" has an incomplete row", input.Name()))
-		} else {
-			inputs[input.Name()] = DecodeBits(bits, input)
-		}
-	}
-	// scan output modules
-	for iter := program.Outputs(); iter.HasNext(); {
-		var output = iter.Next()
-		// Record visited information
-		visited[output.Name()] = true
-		//
-		if bits, ok := data[output.Name()]; !ok {
-			errs = append(errs, fmt.Errorf("missing output \"%s\"", output.Name()))
-		} else if !BitsAligned(bits, output) {
-			errs = append(errs, fmt.Errorf("output \"%s\" has an incomplete row", output.Name()))
-		} else {
-			outputs[output.Name()] = DecodeBits(bits, output)
-		}
-	}
-	// sanity check for extraneous inputs
-	for k := range data {
-		if _, ok := visited[k]; !ok {
-			errs = append(errs, fmt.Errorf("unknown input \"%s\"", k))
-		}
-	}
-	//
-	return inputs, outputs, errs
-}
-
-// DecodeInputs configures a given set of input bytes appropriately for the
-// given machine.  If there are unknown or conflicting inputs, then errors are
-// returned.
-func DecodeInputs[W Word[W], C Core[W]](m C, input map[string]bit.Array) (map[string][]W, []error) {
+// DecodeInputs decodes a given set of input bits appropriately into word
+// arrays.  If there are unknown, missing or otherwise invalid inputs, then
+// errors are returned.
+func DecodeInputs[W Word[W]](program Program[W], input map[string]bit.Array) (map[string][]W, []error) {
 	var (
 		visited = make(map[string]bool)
-		inputs  = make(map[string][]W)
-		errs    []error
+		// scan input modules
+		inputs, decErrs = decodeInput(program.Inputs(), input, visited, true)
+		// validate inputs
+		valErrs = validateInputOutput(input, visited, "input")
+	)
+	// Done
+	return inputs, append(decErrs, valErrs...)
+}
+
+// DecodeOptionalInputs decodes a given set of input bits appropriately into
+// word arrays.  If there are unknown or otherwise invalid inputs, then errors
+// are returned.  However, unlike DecodeInputs, this will not return an error if
+// one or more inputs are missing.
+func DecodeOptionalInputs[W Word[W]](program Program[W], input map[string]bit.Array) (map[string][]W, []error) {
+	var (
+		visited = make(map[string]bool)
+		// scan input modules
+		inputs, decErrs = decodeInput(program.Inputs(), input, visited, false)
+		// validate inputs
+		valErrs = validateInputOutput(input, visited, "input")
+	)
+	// Done
+	return inputs, append(decErrs, valErrs...)
+}
+
+// EncodeOutputs takes a set of outputs encodes it into bit arrays, or returns
+// an error if an unknown or missing output is detected.
+func EncodeOutputs[W Word[W]](program Program[W], data map[string][]W) (map[string]bit.Array, []error) {
+	var (
+		visited = make(map[string]bool)
+		// scan output modules
+		outputs, encErrs = encodeOutput(program.Outputs(), data, visited)
+		// validate outputs
+		valErrs = validateInputOutput(data, visited, "output")
+	)
+	// Done
+	return outputs, append(encErrs, valErrs...)
+}
+
+// Decode a set of input assignments into word arrays, or return an error if a
+// missing input is detected or an input which has an incomplete row.
+func decodeInput[W Word[W]](iter iter.Iterator[Memory[W]], input map[string]bit.Array, visited map[string]bool,
+	strict bool) (map[string][]W, []error) {
+	var (
+		inputs = make(map[string][]W)
+		errs   []error
 	)
 	// scan input modules
-	for iter := m.Inputs(); iter.HasNext(); {
+	for iter.HasNext() {
 		var (
-			c    = iter.Next()
-			name = c.Descriptor().Name()
+			in   = iter.Next()
+			name = in.Name()
 		)
 		// Record visited information
 		visited[name] = true
 		//
-		if bytes, ok := input[name]; !ok {
+		if bytes, ok := input[name]; strict && !ok {
 			errs = append(errs, fmt.Errorf("missing input \"%s\"", name))
-		} else if !BitsAligned(bytes, *c.Descriptor()) {
+		} else if ok && !BitsAligned(bytes, in) {
 			errs = append(errs, fmt.Errorf("input \"%s\" has an incomplete row", name))
-		} else {
-			inputs[name] = DecodeBits(bytes, *c.Descriptor())
-		}
-	}
-	// sanity check for extraneous inputs
-	for k := range input {
-		if _, ok := visited[k]; !ok {
-			errs = append(errs, fmt.Errorf("unknown input \"%s\"", k))
+		} else if ok {
+			inputs[name] = DecodeBits(bytes, in)
 		}
 	}
 	//
 	return inputs, errs
 }
 
-// EncodeOutputs extract the output from a given machine and encodes it into
-// byte arrays.
-func EncodeOutputs[W Word[W], M Core[W]](m M) map[string]bit.Array {
-	var outputs = make(map[string]bit.Array)
-	// scan modules
+// Encode a set of output assignments into bit arrays, or return an error if a
+// missing output is detected.
+func encodeOutput[W Word[W]](iter iter.Iterator[Memory[W]], data map[string][]W, visited map[string]bool,
+) (map[string]bit.Array, []error) {
+	var (
+		outputs = make(map[string]bit.Array)
+		errs    []error
+	)
 	// scan output modules
-	for iter := m.Outputs(); iter.HasNext(); {
+	for iter.HasNext() {
 		var (
 			output = iter.Next()
-			name   = output.Descriptor().Name()
+			name   = output.Name()
 		)
+		// Record visited information
+		visited[name] = true
 		//
-		outputs[name] = EncodeBits(output.Contents(), *output.Descriptor())
+		if bytes, ok := data[name]; !ok {
+			errs = append(errs, fmt.Errorf("missing output \"%s\"", name))
+		} else {
+			outputs[name] = EncodeBits(bytes, output)
+		}
 	}
 	//
-	return outputs
+	return outputs, errs
+}
+
+func validateInputOutput[T any](data map[string]T, visited map[string]bool, msg string) (errs []error) {
+	// sanity check for extraneous inputs/outputs
+	for k := range data {
+		if _, ok := visited[k]; !ok {
+			errs = append(errs, fmt.Errorf("unknown %s \"%s\"", msg, k))
+		}
+	}
+	//
+	return errs
 }
 
 // ======================================================================================

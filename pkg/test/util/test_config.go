@@ -71,8 +71,10 @@ func (p TestConfig) GoGen(flag bool) TestConfig {
 }
 
 // Sharding enables trace sharding with checkpoints at every n ZkC instructions.
-func (p TestConfig) Sharding(fn string, n uint64) TestConfig {
-	p.sharding = util.Some(vm.NewShardingStrategy(fn, n))
+// More specifically, "first" determines the number of execution steps for the
+// first shard, whilst "rest" determines the number for all remaining shards.
+func (p TestConfig) Sharding(fn string, first, rest uint64) TestConfig {
+	p.sharding = util.Some(vm.NewStaticShardingStrategy(fn, first, rest))
 	//
 	return p
 }

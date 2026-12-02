@@ -30,15 +30,12 @@ import (
 // machine from this point onwards only requires accessing 1MB of data from that
 // RAM.  Then, in fact, a valid implementation might only store that 1MB of
 // information (e.g. to reduce network transport costs, or proof size, etc).
-//
-// Finally, to support more aggressive optimisation, checkpoints have a notion
-// of their "validity window".   To understand this, consider a refinement of
-// the example above.  Suppose there are M execution steps remaining from the
-// checkpoint until the machine terminates, but that executing these M steps now
-// requires the full 1GB of RAM.  However, we now suppose that executing the
-// next N steps requires accessing only 1MB of that RAM. Then, the checkpoint
-// may only store that 1MB of data if it is marked as being valid for (upto) N
-// steps of execution.  The purpose of this is to allow a program's execution to
-// be broken up into multiple checkpoints, such that each checkpoint only stores
-// the data it requires for executing its portion of the overall execution.
 type CheckPoint = checkpoint.CheckPoint
+
+// ShardDescriptor characterises a given shard as the combination of a
+// checkpoint, plus the number of steps to execute from that checkpoint.
+type ShardDescriptor struct {
+	CheckPoint
+	// Steps counts the number of steps executed from the previous checkpoint (or)
+	Steps uint64
+}

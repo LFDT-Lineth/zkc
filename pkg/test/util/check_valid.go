@@ -22,6 +22,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/hash"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
@@ -265,10 +266,42 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		// Check matching outputs
 		checkMatchingOutputs(t, p, traceOutputs, test)
 	}
+	// Run trace inputs check
+	if len(traceErrors) == 0 {
+		t.Run("trace-inputs", func(t *testing.T) {
+			runTraceInputsTest(t, test, traceCfg, binf, inputs, tr.Unwrap())
+		})
+	}
 	// Run checks on the shape of the trace
 	if len(traceErrors) == 0 {
-		runTraceShapeTests(t, binf, test, traceCfg.PaddingStrategy(), tr.Unwrap())
+		t.Run("trace-shape", func(t *testing.T) {
+			runTraceShapeTests(t, binf, test, traceCfg.PaddingStrategy(), tr.Unwrap())
+		})
 	}
+}
+
+func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, traceCfg vm.TraceConfig,
+	binf *constraints.BinaryFile[F, W], inputs map[string]bit.Array, tr trace.LazyTrace[F]) {
+	var (
+		tracedInputs, err = binf.TraceInputs(inputs, traceCfg)
+		// Get first shard, since ROMs are replicated across all shards.
+		maybeShard, errs = tr.Get(0)
+	)
+	// Handle errors
+	if err != nil {
+		t.Error(err)
+		return
+	} else if len(errs) != 0 {
+		t.Error(errors.Join(errs...))
+		return
+	}
+	// Restrict shard to ensure fair comparison of just those modules in the
+	// original inputs map.
+	var (
+		filteredShard = constraints.FilterOnInputs(inputs, maybeShard.Unwrap())
+	)
+	// Finally, run the equality check
+	checkShardsMatch(t, test, binf.TracingProgram(), tracedInputs, filteredShard)
 }
 
 // runTraceShapeTests checks properties of the generated trace which the
@@ -365,6 +398,68 @@ func checkMatchingOutputs(t *testing.T, p vm.Program[vm.Uint], actuals map[strin
 	if uint(len(actuals)) != p.Outputs().Count() {
 		t.Errorf("test (%s:%d) has incorrect output (expected %d outputs, got %d)",
 			test.filename, test.line, p.Outputs().Count(), len(actuals))
+	}
+}
+
+// Check that two shards for the same program are identical.
+func checkShardsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W],
+	lhs, rhs trace.Shard[F]) {
+	for i, m := range p.Modules() {
+		var mid = uint(i)
+		checkModulesMatch(t, test, m, lhs.Module(mid), rhs.Module(mid))
+	}
+}
+
+// Check that the relevant portions of the preflight module trace match those of the full trace exactly.
+func checkModulesMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, m vm.Module[W],
+	lhs, rhs trace.Module[F]) {
+	// Sanity check heights
+	if lhs.Height() != rhs.Height() {
+		t.Errorf("test (%s:%d) mismatched height for module %s (was %d, expected %d)", test.filename, test.line,
+			m.Name(), lhs.Height(), rhs.Height())
+	} else if lhs.Width() != rhs.Width() {
+		t.Errorf("test (%s:%d) mismatched width for module %s (was %d, expected %d)", test.filename, test.line,
+			m.Name(), lhs.Width(), rhs.Width())
+	} else if lhs.IsEmpty() || rhs.IsEmpty() {
+		// Sanity check that both modules are empty, and hence, can be ignored.
+		if lhs.IsEmpty() != rhs.IsEmpty() {
+			t.Errorf("test (%s:%d) mismatched module emptiness %s", test.filename, test.line, m.Name())
+		}
+	} else {
+		for i := range lhs.Width() {
+			var (
+				lhsColName = lhs.Descriptor().Columns[i].Name
+				rhsColName = rhs.Descriptor().Columns[i].Name
+			)
+			//
+			if lhsColName != rhsColName {
+				t.Errorf("test (%s:%d) mismatched column %d for module %s (was %s, expected %s)", test.filename, test.line, i,
+					m.Name(), lhsColName, rhsColName)
+			} else {
+				checkColumnsMatch(t, test, m, lhsColName, lhs.Column(i), rhs.Column(i))
+			}
+		}
+	}
+}
+
+func checkColumnsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, m vm.Module[W], column string,
+	lhs, rhs array.Array[F]) {
+	//
+	if lhs != nil && rhs != nil {
+		for i := range lhs.Len() {
+			var (
+				pth = lhs.Get(i)
+				tth = rhs.Get(i)
+			)
+			//
+			if pth.Cmp(tth) != 0 {
+				t.Errorf("test (%s:%d) mismatched value for column %s in module %s (was 0x%s, expected 0x%s)",
+					test.filename, test.line, column, m.Name(), pth.Text(16), tth.Text(16))
+			}
+		}
+	} else if lhs != nil || rhs != nil {
+		t.Errorf("test (%s:%d) mismatched assignment for column %s in module %s",
+			test.filename, test.line, column, m.Name())
 	}
 }
 

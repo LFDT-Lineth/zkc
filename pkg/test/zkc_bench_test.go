@@ -38,7 +38,7 @@ func Test_ZkcBench_FastPow(t *testing.T) {
 }
 
 func Test_ZkcBench_RecPow(t *testing.T) {
-	checkZkcBench(t, "zkc/bench/rec_pow", DEFAULT_BENCH_CONFIG.Sharding("pow", 2))
+	checkZkcBench(t, "zkc/bench/rec_pow", DEFAULT_BENCH_CONFIG.Sharding("pow", 1, 2))
 }
 
 func Test_ZkcBench_Gcd(t *testing.T) {
@@ -50,7 +50,7 @@ func Test_ZkcBench_Fnv1aHash(t *testing.T) {
 }
 
 func Test_ZkcBench_RecFnv1aHash(t *testing.T) {
-	checkZkcBench(t, "zkc/bench/rec_fnv1a_hash", DEFAULT_BENCH_CONFIG.Sharding("hasher", 5))
+	checkZkcBench(t, "zkc/bench/rec_fnv1a_hash", DEFAULT_BENCH_CONFIG.Sharding("hasher", 1, 5))
 }
 
 func Test_ZkcBench_Keccak(t *testing.T) {

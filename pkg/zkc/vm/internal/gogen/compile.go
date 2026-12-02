@@ -38,7 +38,8 @@ import (
 // failure.
 const (
 	packetHeaderSize = 5
-	// packetCheckpoint carries a checkpoint as encoded by checkpoint.Marshal.
+	// packetCheckpoint carries a checkpoint, along with the number of steps
+	// leading up to it, as encoded by checkpoint.SteppedCheckPoint.Marshal.
 	packetCheckpoint byte = 0
 	// packetOutput carries the output memories as a JSON object mapping each
 	// memory to its hex string (as per hexString in the generated code).
@@ -166,7 +167,7 @@ func (p *Binary) Path() string {
 // statements) is written to the given stderr writer.
 func (p *Binary) Run(in map[string]bit.Array, stderr io.Writer) (output map[string]bit.Array, err error) {
 	//
-	output, _, err = p.execute(in, func(checkpoint.CheckPoint) error {
+	output, _, err = p.execute(in, func(uint64, checkpoint.CheckPoint) error {
 		return errors.New("gogen internal failure (unexpected checkpoint during execution)")
 	}, stderr)
 	//
@@ -179,11 +180,11 @@ func (p *Binary) Run(in map[string]bit.Array, stderr io.Writer) (output map[stri
 // checkpoints generated during the process.  Finally, any output from the
 // program (e.g. from debug/print statements) is written to the given stderr
 // writer.
-func (p *Binary) CheckPoint(in map[string]bit.Array, consumer func(checkpoint.CheckPoint), stderr io.Writer,
+func (p *Binary) CheckPoint(in map[string]bit.Array, consumer func(uint64, checkpoint.CheckPoint), stderr io.Writer,
 ) (output map[string]bit.Array, nCheckpoints uint, err error) {
 	//
-	return p.execute(in, func(cp checkpoint.CheckPoint) error {
-		consumer(cp)
+	return p.execute(in, func(steps uint64, cp checkpoint.CheckPoint) error {
+		consumer(steps, cp)
 		//
 		return nil
 	}, stderr)
@@ -192,7 +193,7 @@ func (p *Binary) CheckPoint(in map[string]bit.Array, consumer func(checkpoint.Ch
 // execute runs the compiled gogen binary on the given input, as for
 // CheckPoint, except that the consumer can reject a checkpoint by returning an
 // error.  In such case, the binary is terminated and that error returned.
-func (p *Binary) execute(in map[string]bit.Array, consumer func(checkpoint.CheckPoint) error, stderr io.Writer,
+func (p *Binary) execute(in map[string]bit.Array, consumer func(uint64, checkpoint.CheckPoint) error, stderr io.Writer,
 ) (output map[string]bit.Array, nCheckpoints uint, err error) {
 	//
 	var (
@@ -205,16 +206,16 @@ func (p *Binary) execute(in map[string]bit.Array, consumer func(checkpoint.Check
 		packetConsumer = func(kind byte, payload []byte) error {
 			switch kind {
 			case packetCheckpoint:
-				var cp checkpoint.CheckPoint
+				var scp checkpoint.SteppedCheckPoint
 				// Unmarshal aliases the payload, which is safe as readPackets
 				// allocates a fresh payload for every packet.
-				if err := cp.Unmarshal(payload); err != nil {
+				if err := scp.Unmarshal(payload); err != nil {
 					return fmt.Errorf("decoding checkpoint: %w", err)
 				}
 				//
 				nCheckpoints++
 				// pass on checkpoint
-				return consumer(cp)
+				return consumer(scp.Steps, scp.CheckPoint)
 			case packetOutput:
 				var err error
 				//
