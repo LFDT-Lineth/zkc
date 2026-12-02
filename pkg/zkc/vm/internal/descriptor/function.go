@@ -70,13 +70,21 @@ func (p *Function[W]) IsCacheable() bool {
 	return p.kind.cacheable
 }
 
-// IsOneLine determines whether or not this function contains a single "line"
-// (i.e. exactly one bytecode vector).  If so, this implies that every instance
-// of this function occupies exactly one line in the corresponding trace. This
-// is important to distinguish, as certain optimisations can be applied to one
-// line functions (e.g. no PC register is required).
+// IsOneLine determines whether or not this function occupies exactly one line
+// in the corresponding trace, and no `Jmp` (cf. https://github.com/LFDT-Lineth/zkc/issues/2361)
+// Certain optimisations can be applied to one line functions (since no PC register is required).
 func (p *Function[W]) IsOneLine() bool {
-	return len(p.vectors) == 1
+	if len(p.vectors) != 1 {
+		return false
+	}
+
+	for _, code := range p.vectors[0].Bytecodes {
+		if _, ok := code.(*bytecode.Jmp[W]); ok {
+			return false
+		}
+	}
+	//
+	return true
 }
 
 // IsNative reports whether this function is backed by a native circuit (i.e.

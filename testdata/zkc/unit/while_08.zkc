@@ -1,0 +1,6 @@
+input data(c:u16) -> (b:u8)
+
+fn main() {
+    while data[0] != 0 {
+    }
+}
