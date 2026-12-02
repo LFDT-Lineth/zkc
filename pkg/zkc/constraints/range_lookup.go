@@ -99,48 +99,12 @@ func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[
 	// https://github.com/LFDT-Lineth/zkc/issues/1907
 	// https://github.com/LFDT-Lineth/zkc/issues/1911
 	for i, reg := range mod.Registers() {
-		if reg.IsNative() {
-			// Native registers are not range-checked.
-			continue
-		} else if i < len(regs) && !regs[i].IsRangeChecked() {
+		if i < len(regs) && !regs[i].IsRangeChecked() {
 			// The condition "if i < len(regs)" ensures that ALL registers (like PC, etc)
 			// added are range-checked. Note that len(mod.Registers()) >= len(regs)
 			continue
 		}
-		// Registers of width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK are not
-		// range-checked with a lookup to a static table, but with a vanishing
-		// constraint (see smallRangeCheck).
-		if reg.Width() <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK {
-			regId := register.NewId(uint(i))
-			handle := fmt.Sprintf("range_u%d_%d", reg.Width(), regId.Unwrap())
-			r := mirc.Variable[F](regId, reg.Width(), 0)
-			mod.AddConstraints(vanishing.NewConstraint(handle, ctx, util.None[int](),
-				smallRangeCheck(r, reg.Width()).AsLogical()))
-
-			continue
-		}
-		//
-		table, ok := p.rangeTables[reg.Width()]
-		if !ok {
-			// a width <= maxStaticWidth must always have a static table.
-			if reg.Width() <= p.maxStaticWidth {
-				panic(fmt.Sprintf("missing static range table for width %d", reg.Width()))
-			}
-			// Wider registers are range-checked recursively via a call lookup.
-			continue
-		}
-		//
-		var (
-			regId  = register.NewId(uint(i))
-			handle = fmt.Sprintf("range_u%d_%d", reg.Width(), regId.Unwrap())
-			// Source: the register's value on the current row.
-			source = constraint.UnfilteredVector(ctx, regId)
-			// Target: the enumerated value column of the matching $range_un table.
-			target = constraint.UnfilteredVector(table.module, table.value)
-		)
-		//
-		mod.AddConstraints(lookup.NewConstraint[F](handle,
-			[]mir.LookupVector{target}, []mir.LookupVector{source}))
+		p.addRegisterRangeProof(mod, ctx, uint(i), reg)
 	}
 }
 
@@ -234,4 +198,46 @@ func smallRangeCheck[F field.Element[F]](r Expr[F], width uint) Expr[F] {
 	}
 	//
 	return mirc.Product(factors...).Equals(mirc.Number[F](0))
+}
+
+// Emits a range check constraint for a given register
+func (p *constraintTranslator[W, F]) addRegisterRangeProof(mod *schema.Table[F], ctx schema.ModuleId, regIndex uint, reg register.Register[F]) {
+	if reg.IsNative() {
+		// Native (field-element) registers are not range-checked.
+		return
+	}
+	// Registers of width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK are not
+	// range-checked with a lookup to a static table, but with a vanishing
+	// constraint (see smallRangeCheck).
+	if reg.Width() <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK {
+		regId := register.NewId(regIndex)
+		handle := fmt.Sprintf("range_u%d_%d", reg.Width(), regId.Unwrap())
+		r := mirc.Variable[F](regId, reg.Width(), 0)
+		mod.AddConstraints(vanishing.NewConstraint(handle, ctx, util.None[int](),
+			smallRangeCheck(r, reg.Width()).AsLogical()))
+
+		return
+	}
+	//
+	table, ok := p.rangeTables[reg.Width()]
+	if !ok {
+		// a width <= maxStaticWidth must always have a static table.
+		if reg.Width() <= p.maxStaticWidth {
+			panic(fmt.Sprintf("missing static range table for width %d", reg.Width()))
+		}
+		// Wider registers are range-checked recursively via a call lookup.
+		return
+	}
+	//
+	var (
+		regId  = register.NewId(regIndex)
+		handle = fmt.Sprintf("range_u%d_%d", reg.Width(), regId.Unwrap())
+		// Source: the register's value on the current row.
+		source = constraint.UnfilteredVector(ctx, regId)
+		// Target: the enumerated value column of the matching $range_un table.
+		target = constraint.UnfilteredVector(table.module, table.value)
+	)
+	//
+	mod.AddConstraints(lookup.NewConstraint[F](handle,
+		[]mir.LookupVector{target}, []mir.LookupVector{source}))
 }
