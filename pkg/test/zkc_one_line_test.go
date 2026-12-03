@@ -29,6 +29,7 @@ import (
 
 func TestZkcLoopWithBackEdgeIsNotOneLine(t *testing.T) {
 	filename := filepath.Join("..", "..", "testdata", "zkc", "unit", "while_08.zkc")
+
 	src, err := os.ReadFile(filename)
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +37,7 @@ func TestZkcLoopWithBackEdgeIsNotOneLine(t *testing.T) {
 
 	config := codegen.DEFAULT_CONFIG.Field(field.GOLDILOCKS_32)
 	srcfile := source.NewSourceFile(filename, src)
+
 	astProgram, _, errs := compiler.Compile(field.GOLDILOCKS_32, config.GetMaxStaticHeight(), *srcfile)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected compilation errors: %v", errs)
@@ -48,20 +50,26 @@ func TestZkcLoopWithBackEdgeIsNotOneLine(t *testing.T) {
 
 	binf := constraints.NewBinaryFile[goldilocks.Element, vm.Uint64](nil, nil, program)
 	tracingProgram := binf.TracingProgram()
+
 	var main *vm.Function[vm.Uint64]
+
 	for _, mod := range tracingProgram.Modules() {
 		if mod.Name() == "main" {
 			var ok bool
+
 			main, ok = mod.(*vm.Function[vm.Uint64])
 			if !ok {
 				t.Fatalf("main has unexpected module type %T", mod)
 			}
+
 			break
 		}
 	}
+
 	if main == nil {
 		t.Fatal("main function not found")
 	}
+
 	if main.IsOneLine() {
 		t.Fatal("function with a loop back-edge must not be classified as one-line")
 	}
