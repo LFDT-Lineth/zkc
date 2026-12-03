@@ -1,0 +1,6 @@
+{ "data": "0x0100000001000000", "result": "0x" }
+{ "data": "0x01abcdef01abcdef", "result": "0x" }
+{ "data": "0x8000000080000000", "result": "0x" }
+{ "data": "0xffffffffffffffff", "result": "0x" }
+{ "data": "0x01abcdef00abcdef", "result": "0x" }
+{ "data": "0x00abcdef00abcdee", "result": "0x" }

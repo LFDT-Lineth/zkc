@@ -130,7 +130,7 @@ func traceReadWriteMemory[W Word[W], F Element[F]](m vm.RuntimeReadWriteMemory[W
 		// Timestamp limb widths, most-significant first (matches computeRamLayout).
 		tsWidths = array.Reverse(vm.LimbWidths(cfg.RegisterWidth, geometry.StampWidth().Unwrap()))
 		layout   = newRamTraceLayout(nAddr, nData, len(tsWidths))
-		accesses = groupRamAccesses[W](m.AccessLog(), nData)
+		accesses = groupRamAccesses(m.AccessLog(), nData)
 		//
 		width = module.Width()
 		// TEMPORAL_TS of the previous row; the first real row gets the shard's

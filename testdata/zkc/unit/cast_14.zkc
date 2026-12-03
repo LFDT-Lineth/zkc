@@ -1,0 +1,16 @@
+pub input data(address:u8) -> (word:u32)
+pub output result(address:u8) -> (word:u32)
+
+// Prove that a cast to a width which (depending on the field) is above the
+// static limit (u24) is enforced by the cast itself.  The value cast is only
+// ever held in u32 registers and compared against another u32, hence nothing
+// else bounds it: an overflowing x with y == x is rejected by the cast alone.
+fn main() {
+    var x:u32 = data[0]
+    var y:u32 = data[1]
+    result[0] = x
+    if (x as u24) as u32 != y {
+        fail
+    }
+    return
+}
