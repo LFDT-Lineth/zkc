@@ -67,28 +67,6 @@ func (p LessThan[W]) Cmp(l, r W) bool {
 
 // ============================================================================
 
-// LessThanOrEqual comparator holds when l <= r
-type LessThanOrEqual[W Comparable[W]] struct {
-}
-
-// Cmp implementation for Comparable interface
-func (p LessThanOrEqual[W]) Cmp(l, r W) bool {
-	return l.Cmp(r) <= 0
-}
-
-// ============================================================================
-
-// GreaterThan comparator holds when l > r
-type GreaterThan[W Comparable[W]] struct {
-}
-
-// Cmp implementation for Comparable interface
-func (p GreaterThan[W]) Cmp(l, r W) bool {
-	return l.Cmp(r) > 0
-}
-
-// ============================================================================
-
 // GreaterThanOrEqual comparator holds when l >= r
 type GreaterThanOrEqual[W Comparable[W]] struct {
 }

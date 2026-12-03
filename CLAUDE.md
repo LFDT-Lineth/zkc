@@ -17,13 +17,17 @@ make build
 # Run all tests
 make test
 
-# Run linter
+# Run linters (dead-code check, then golangci-lint)
 make lint
+
+# Run only the dead-code check (unreachable functions, via `deadcode -test`;
+# String() methods are exempt).  This is what the CI lint workflow runs.
+make lint-deadcode
 
 # Full pipeline: clean + lint + test + build
 make all
 
-# Install tooling (golangci-lint, cobra-cli)
+# Install tooling (golangci-lint, cobra-cli, deadcode)
 make install
 ```
 

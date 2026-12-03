@@ -49,14 +49,6 @@ func New[F field.Element[F]](kind Type, name string, bitwidth uint, padding F) R
 	return Register[F]{kind, name, bitwidth, padding}
 }
 
-// NewNative constructs a new "native" register.  That is, a register backed by
-// a field element rather than a fixed-width unsigned integer.  Such registers
-// have no fixed bitwidth and can hold any value representable in the
-// underlying field.
-func NewNative[F field.Element[F]](kind Type, name string, padding F) Register[F] {
-	return New(kind, name, math.MaxUint, padding)
-}
-
 // NewInput constructs a new input register with the given name and
 // bitwidth.
 func NewInput[F field.Element[F]](name string, bitwidth uint, padding F) Register[F] {
@@ -326,32 +318,6 @@ func writeByteArray(buf *bytes.Buffer, data []byte) error {
 	}
 	// Success
 	return nil
-}
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-// ToString provides a simplistic default string implementation for a
-// RegisterId.  This is useful primarily for debugging where we want to e.g.
-// print a constraint but don't have access to an appropriate mapping, etc.
-func ToString(rid Id) string {
-	return fmt.Sprintf("#%d", rid.Unwrap())
-}
-
-// WidthOfRegisters returns the combined bitwidth of the given
-// registers.  For example, suppose we have three registers: x:u8, y:u8, z:u11.
-// Then the combined width is 8+8+11=27.
-func WidthOfRegisters[F field.Element[F]](regs []Register[F], rids []Id) uint {
-	var (
-		width uint
-	)
-	//
-	for _, rid := range rids {
-		width += regs[rid.Unwrap()].Width()
-	}
-	//
-	return width
 }
 
 func init() {

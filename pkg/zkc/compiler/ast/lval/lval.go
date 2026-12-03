@@ -48,27 +48,6 @@ type LVal[S symbol.Symbol[S]] interface {
 	String(mapping variable.Map[S]) string
 }
 
-// Uses determines the (unique) set of registers read by any expression
-// in the given set of expressions.
-func Uses[S symbol.Symbol[S]](exprs ...LVal[S]) []variable.Id {
-	var (
-		reads []variable.Id
-		bits  bit.Set
-	)
-	// extract all usages
-	for _, e := range exprs {
-		bits.Union(e.LocalUses())
-	}
-	// Collect them all up
-	for iter := bits.Iter(); iter.HasNext(); {
-		next := iter.Next()
-		//
-		reads = append(reads, next)
-	}
-	//
-	return reads
-}
-
 // Definitions determines the (unique) set of registers written by a given set
 // of lvals.
 func Definitions[S symbol.Symbol[S]](lvals ...LVal[S]) []variable.Id {

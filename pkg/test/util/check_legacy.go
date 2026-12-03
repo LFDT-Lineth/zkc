@@ -58,15 +58,6 @@ func CheckCorset(t *testing.T, test string, fields ...field.Config) {
 	CheckWithFields(t, test, true, fields...)
 }
 
-// CheckCorsetNoPadding checks that all traces which we expect to be accepted
-// are accepted by a given set of constraints, and all traces that we expect to
-// be rejected are rejected.  All fields provided are tested against but without
-// any padding.  This is useful to reduce unnecessary testing for cases where we
-// know padding is not relevant.
-func CheckCorsetNoPadding(t *testing.T, test string, fields ...field.Config) {
-	CheckWithFields(t, test, false, fields...)
-}
-
 // CheckWithFields checks that all traces which we expect to be accepted are
 // accepted by a given set of constraints, and all traces that we expect to be
 // rejected are rejected.  All fields provided are tested against.

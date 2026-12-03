@@ -1148,6 +1148,10 @@ func Test_ZkcUnit_Ram_13(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/ram_13", DEFAULT_UNIT_CONFIG)
 }
 
+func Test_ZkcUnit_Ram_14(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/ram_14", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Static Initialiser Tests
 // ===================================================================
@@ -1219,6 +1223,11 @@ func Test_ZkcUnit_Cast_12(t *testing.T) {
 // like cast_12 but with a cast overflowing register splitting
 func Test_ZkcUnit_Cast_13(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/cast_13", DEFAULT_UNIT_CONFIG)
+}
+
+// a wide cast which is the only constraint bounding its target
+func Test_ZkcUnit_Cast_14(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/cast_14", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
@@ -1676,6 +1685,16 @@ func Test_ZkcUnit_RangeCheck_04(t *testing.T) {
 // Range check a u5
 func Test_ZkcUnit_RangeCheck_05(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/range_check_05", DEFAULT_UNIT_CONFIG)
+}
+
+// Range check a wide register holding one value in a function which is padded
+func Test_ZkcUnit_RangeCheck_06(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/range_check_06", DEFAULT_UNIT_CONFIG)
+}
+
+// Range check wide registers whose range module is padded when nothing else is
+func Test_ZkcUnit_RangeCheck_07(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/range_check_07", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================

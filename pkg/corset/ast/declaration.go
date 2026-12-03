@@ -37,11 +37,6 @@ type Module struct {
 	Declarations []Declaration
 }
 
-// Add a new declaration into this module.
-func (p *Module) Add(decl Declaration) {
-	p.Declarations = append(p.Declarations, decl)
-}
-
 // Node provides common functionality across all elements of the Abstract Syntax
 // Tree.  For example, it ensures every element can converted back into Lisp
 // form for debugging.  Furthermore, it provides a reference point for

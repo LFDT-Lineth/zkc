@@ -227,15 +227,6 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 	return lhsBitwidth >= rhsBitwidth
 }
 
-// SplitIntoLimbs splits a register into a number of limbs with the given maximum
-// bitwidth.  For the resulting array, the least significant register is first.
-// Since registers are always split to the maximum width as much as possible, it
-// is only the most significant register which may (in some cases) have fewer
-// bits than the maximum allowed.
-func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] {
-	return descriptor.SplitIntoLimbs(maxWidth, r)
-}
-
 // LimbWidths determines the limb widths which would be determined for a
 // register of the given size, assuming a maximum register width.  Observe that
 // this does not support native registers.  For the resulting array, the least
@@ -291,12 +282,6 @@ func LoadConst[W Word[W]](target RegisterId, constant W, bitwidth uint16) Byteco
 	return bytecode.LoadConst(target, constant, bitwidth)
 }
 
-// Add constructs an addition instruction computing
-// "target = sum(sources) + constant" into a single target register.
-func Add[W Word[W]](target RegisterId, sources []RegisterId, constant W, bitwidth uint16) Bytecode[W] {
-	return bytecode.AddConst(target, sources, constant, bitwidth)
-}
-
 // AddVec constructs a vectored addition instruction computing
 // "targets = sum(sources)" (i.e. with no constant addend), where targets is a
 // multi-limb register vector.
@@ -309,12 +294,6 @@ func AddVec[W Word[W]](targets []RegisterId, sources []RegisterId, bitwidth uint
 // vector.
 func AddVecConst[W Word[W]](targets []RegisterId, sources []RegisterId, constant W, bitwidth uint16) Bytecode[W] {
 	return bytecode.AddVecConst(targets, sources, constant, bitwidth)
-}
-
-// Assign constructs a assignment which copies the source register into the
-// target register.
-func Assign[W Word[W]](target RegisterId, source RegisterId, bitwidth uint16) Bytecode[W] {
-	return bytecode.Assign[W](target, source, bitwidth)
 }
 
 // AssignV constructs a concatenation instruction which concatenates the source
@@ -378,27 +357,10 @@ func SkipIf[W Word[W]](op Cond, skip uint16, left RegisterId, right Operand[W]) 
 	return bytecode.NewSkipIf(op, skip, lvec, right)
 }
 
-// SkipIfConst constructs a conditional branch instruction which jumps to the
-// target address when "left op right" holds, comparing single registers.
-func SkipIfConst[W Word[W]](op Cond, skip uint16, left RegisterId, right W) Bytecode[W] {
-	var (
-		lvec = bytecode.NewRegisterVector(left)
-		rvec = bytecode.NewConstantOperand(right)
-	)
-	//
-	return bytecode.NewSkipIf(op, skip, lvec, rvec)
-}
-
 // Switch constructs a multiway-skip (SMW) instruction which dispatches
 // on the value of the source register against the given (value, target) table.
 func Switch[W Word[W]](source RegisterId, cases []SwitchCase[W]) Bytecode[W] {
 	return bytecode.MultiwaySkip(source, cases)
-}
-
-// Mul constructs a multiplication instruction computing
-// "target = product(sources) * constant" into a single target register.
-func Mul[W Word[W]](target RegisterId, sources []RegisterId, constant W, bitwidth uint16) Bytecode[W] {
-	return bytecode.MulConst(target, sources, constant, bitwidth)
 }
 
 // MulVec constructs a vectored multiplication instruction computing
@@ -414,12 +376,6 @@ func MulVec[W Word[W]](targets []RegisterId, sources []RegisterId, constant W, b
 // RAM) is resolved from the environment when the instruction is encoded.
 func MemRead[W Word[W]](id uint16, address []RegisterId, data []RegisterId) Bytecode[W] {
 	return bytecode.NewMemRead[W](id, address, data)
-}
-
-// Sub constructs a subtraction instruction computing
-// "target = sources[0] - ... - constant" into a single target register.
-func Sub[W Word[W]](target RegisterId, sources []RegisterId, constant W, bitwidth uint16) Bytecode[W] {
-	return bytecode.SubConst(target, sources, constant, bitwidth)
 }
 
 // SubVec constructs a vectored subtraction instruction computing
@@ -495,14 +451,6 @@ func CheckCast[W Word[W]](target RegisterId, bitwidth uint16) Bytecode[W] {
 // Debug constructs a debug instruction carrying the given formatted message.
 func Debug[W Word[W]](chunks []FormattedChunk, sources []RegisterId) Bytecode[W] {
 	return bytecode.NewDebug[W](chunks, sources)
-}
-
-// Intrinsic constructs a hint instruction performing the given operation op (e.g.
-// DIV_HINT) which reads the given source (argument) operands and writes
-// the given target (return) register vectors.
-func Intrinsic[W Word[W]](op bytecode.Operation, targets []bytecode.RegisterVector,
-	sources []bytecode.Operand[W]) Bytecode[W] {
-	return bytecode.NewIntrinsic(op, targets, sources)
 }
 
 // DivMod constructs a division/remainder instruction computing both

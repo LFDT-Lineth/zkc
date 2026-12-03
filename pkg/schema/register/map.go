@@ -56,39 +56,3 @@ func MapToString[F field.Element[F]](p Map[F]) string {
 	//
 	return builder.String()
 }
-
-// ArrayMap constructs a register map from an array of registers.
-func ArrayMap[F field.Element[F]](name string, regs ...Register[F]) Map[F] {
-	return &arrayMap[F]{name, regs}
-}
-
-type arrayMap[F field.Element[F]] struct {
-	name string
-	regs []Register[F]
-}
-
-func (p *arrayMap[F]) Name() string {
-	return p.name
-}
-
-func (p *arrayMap[F]) HasRegister(name string) (Id, bool) {
-	for i, r := range p.regs {
-		if r.Name() == name {
-			return NewId(uint(i)), true
-		}
-	}
-	//
-	return UnusedId(), false
-}
-
-func (p *arrayMap[F]) Register(id Id) Register[F] {
-	return p.regs[id.Unwrap()]
-}
-
-func (p *arrayMap[F]) Registers() []Register[F] {
-	return p.regs
-}
-
-func (p *arrayMap[F]) String() string {
-	return MapToString(p)
-}

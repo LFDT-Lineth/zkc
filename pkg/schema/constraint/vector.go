@@ -37,15 +37,6 @@ type Vector struct {
 	Registers []register.Id
 }
 
-// NewVector constructs a new vector in a given context with an optional selector.
-func NewVector(mid schema.ModuleId, selector util.Option[register.Id], registers ...register.Id) Vector {
-	if selector.HasValue() {
-		return FilteredVector(mid, selector.Unwrap(), registers...)
-	}
-	//
-	return UnfilteredVector(mid, registers...)
-}
-
 // UnfilteredVector constructs a new vector in a given context which has no selector.
 func UnfilteredVector(mid schema.ModuleId, registers ...register.Id) Vector {
 	return Vector{

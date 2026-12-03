@@ -75,7 +75,7 @@ func paddingMapFn[F field.Element[F]](config Config, schema sc.Schema[F], mods [
 		//
 		var (
 			height = mods[mid].Height()
-			// calculate taget height, whilst ensuring minimum enforced.
+			// calculate target height, whilst ensuring minimum enforced.
 			target = config.Padding(max(minimums[mid], height), 1)
 			front  uint
 		)

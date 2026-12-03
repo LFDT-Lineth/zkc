@@ -15,6 +15,7 @@ package util
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"testing"
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
@@ -185,7 +186,7 @@ func runExecutionTest[F field.Element[F], W vm.Word[W]](t *testing.T, p vm.Progr
 		// decode inputs / outputs
 		inputs, _ = vm.FilterInputs(p, test.data)
 		// construct binary file
-		binf = constraints.NewBinaryFile[F, W](nil, nil, p)
+		binf = constraints.NewBinaryFile[F, W](p)
 		// Execute the test
 		actuals, errs = binf.Execute(inputs, cfg)
 		// Record whether test accepted or not.
@@ -235,7 +236,7 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 	//
 	var (
 		// construct binary file
-		binf = constraints.NewBinaryFile[F, W](nil, nil, p)
+		binf = constraints.NewBinaryFile[F, W](p)
 		// decode inputs / outputs
 		inputs, _ = vm.FilterInputs(p, test.data)
 		// generate trace
@@ -271,10 +272,10 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 			runTraceInputsTest(t, test, traceCfg, binf, inputs, tr.Unwrap())
 		})
 	}
-	// Run duplication check
+	// Run checks on the shape of the trace
 	if len(traceErrors) == 0 {
-		t.Run("trace-dedup", func(t *testing.T) {
-			runTraceDedupTest(t, binf.TracingProgram(), test, tr.Unwrap())
+		t.Run("trace-shape", func(t *testing.T) {
+			runTraceShapeTests(t, binf, test, traceCfg.PaddingStrategy(), tr.Unwrap())
 		})
 	}
 }
@@ -303,8 +304,16 @@ func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test Tes
 	checkShardsMatch(t, test, binf.TracingProgram(), tracedInputs, filteredShard)
 }
 
-func runTraceDedupTest[F field.Element[F], W vm.Word[W]](t *testing.T, tp vm.Program[W], test TestVector,
-	tr trace.LazyTrace[F]) {
+// runTraceShapeTests checks properties of the generated trace which the
+// constraints do not: that no function call is duplicated, and that every
+// module is padded as the padding strategy requires.
+func runTraceShapeTests[F field.Element[F], W vm.Word[W]](t *testing.T, binf *constraints.BinaryFile[F, W],
+	test TestVector, padding ir.PaddingStrategy, tr trace.LazyTrace[F]) {
+	//
+	var (
+		tp     = binf.TracingProgram()
+		schema = binf.AirConstraints()
+	)
 	//
 	errs := tr.Apply(func(_ uint, shard trace.Shard[F]) {
 		for i, m := range tp.Modules() {
@@ -312,11 +321,32 @@ func runTraceDedupTest[F field.Element[F], W vm.Word[W]](t *testing.T, tp vm.Pro
 				runFunctionDedupTest(t, f, test, shard.Module(uint(i)))
 			}
 		}
+		// NOTE: this includes modules which have no counterpart in the
+		// program (e.g. recursive range modules).
+		for i := range shard.Width() {
+			if mod := shard.Module(i); !schema.Module(i).IsStatic() && !isPaddedHeight(mod.Height(), padding) {
+				t.Errorf("Trace has incorrectly padded module (%s:%d:%s has %d rows)", test.filename, test.line,
+					mod.Name(), mod.Height())
+			}
+		}
 	})
 	//
 	if len(errs) != 0 {
 		t.Errorf("Internal failure (%s:%d) %v", test.filename, test.line, errors.Join(errs...))
 	}
+}
+
+// isPaddedHeight checks whether a module of the given height could have arisen
+// from applying the given padding strategy.  That is, whether the strategy
+// pads a module of some height (at most the given one) to exactly this height.
+func isPaddedHeight(height uint, padding ir.PaddingStrategy) bool {
+	// Find the least height which is padded to at least the given one.  This
+	// is sound because padding strategies are monotonic.
+	h := sort.Search(int(height)+1, func(h int) bool {
+		return padding(uint(h), 1) >= height
+	})
+	//
+	return h <= int(height) && padding(uint(h), 1) == height
 }
 
 // For a given function, check that every frame is for a unique set of

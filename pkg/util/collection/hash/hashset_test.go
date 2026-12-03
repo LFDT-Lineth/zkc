@@ -46,6 +46,38 @@ func Test_HashSet_05(t *testing.T) {
 	check_HashSet(t, items)
 }
 
+// Colliding items are held separately, and each is iterated exactly once.
+func Test_HashSet_06(t *testing.T) {
+	set := NewSet[testKey](0)
+	// Items 0, 16 and 32 all collide
+	for _, item := range []uint{32, 1, 16, 0} {
+		if set.Insert(testKey{item}) {
+			t.Errorf("unexpected item %d: %s", item, set.String())
+		}
+	}
+	//
+	if set.MaxBucket() != 3 {
+		t.Errorf("expected largest bucket of 3 items, got %d: %s", set.MaxBucket(), set.String())
+	}
+	// Missing items, both with (48) and without (2) a colliding item.
+	for _, item := range []uint{48, 2} {
+		if set.Contains(testKey{item}) {
+			t.Errorf("unexpected item %d: %s", item, set.String())
+		}
+	}
+	//
+	var items []uint
+	for item := range set.Iter() {
+		items = append(items, item.value)
+	}
+	//
+	slices.Sort(items)
+	//
+	if !slices.Equal(items, []uint{0, 1, 16, 32}) {
+		t.Errorf("expected items [0 1 16 32], got %v", items)
+	}
+}
+
 func TestSlow_HashSet_08(t *testing.T) {
 	items := util.GenerateRandomUints(100000, 64)
 	check_HashSet(t, items)
