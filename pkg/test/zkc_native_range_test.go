@@ -54,7 +54,7 @@ fn main() {
 	}
 
 	// 2. Generate the constraints
-	binfile := constraints.NewBinaryFile[goldilocks.Element, vm.Uint64](nil, nil, prog)
+	binfile := constraints.NewBinaryFile[goldilocks.Element, vm.Uint64](prog)
 	traceCfg := vm.DEFAULT_TRACE_CONFIG.WithPadding(ir.NaryRowPadding(1))
 
 	// 3. Compute the (valid) trace, for data = 1 (and y = f(1) = 1)
