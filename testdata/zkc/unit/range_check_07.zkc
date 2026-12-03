@@ -1,0 +1,14 @@
+pub input data(address:u8) -> (byte:u8)
+
+// Three registers too wide for a static range table (depending on the field),
+// holding values whose halves are all non-zero.  No memory holds a column of
+// their width (nor of the width of their halves) and, since main occupies a
+// single row, it may not be padded at all.  Hence, nothing traced is zero at
+// those widths.  The recursive range module of the registers is still padded,
+// however, and the halves of its padding rows (which are zero) must be found in
+// the range module of those halves.
+fn main() {
+    var a:u32 = (data[0] as u32) * 0x1010101
+    var b:u32 = (data[1] as u32) * 0x1010101
+    var c:u32 = (data[2] as u32) * 0x1010201
+}

@@ -52,6 +52,9 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 			translator.emitCallBus(modules[i], vm.ModuleId(i), fn)
 		}
 	}
+	// Include the recursive range modules constructed whilst translating, which
+	// follow on from the modules of the program.
+	modules = append(modules, translator.rangeModules.Tables()...)
 	//
 	return schema.NewUniformSchema(modules)
 }
@@ -74,6 +77,10 @@ type constraintTranslator[W vm.Word[W], F field.Element[F]] struct {
 	// register can be range-proved by a lookup into the matching $range_un
 	// table.
 	rangeTables map[uint]rangeTable
+	// rangeModules manages the recursive range modules, so each register too
+	// wide for a static table can be range-proved by a lookup into the matching
+	// $range_un module.
+	rangeModules *rangeModules[F]
 	// sendPorts records the send port of every call into a global function,
 	// keyed by the callee.  These are accumulated as each caller is translated,
 	// since a bus spans modules and, hence, can only be constructed once every
@@ -81,7 +88,7 @@ type constraintTranslator[W vm.Word[W], F field.Element[F]] struct {
 	sendPorts map[vm.ModuleId][]constraint.Vector
 	// maxStaticWidth determines the maximum register width for which a static table
 	// can be use to range-check it. Wider registers require recursive range
-	// modules, and the call is materialized by a function call during codegen.
+	// modules (see rangeModule).
 	maxStaticWidth uint
 }
 
@@ -95,11 +102,13 @@ func newConstraintTranslator[W vm.Word[W], F field.Element[F]](program vm.Progra
 		// Index the static range-check tables by width, so each register can be
 		// range-proved by a lookup into the matching $range_un table.
 		rangeTables = indexRangeTables[W, F](program, maxStaticWidth)
+		// Recursive range modules are constructed on demand.
+		rangeModules = newRangeModules[W, F](program)
 		// Accumulates the send port of every call into a global function.
 		sendPorts = make(map[vm.ModuleId][]constraint.Vector)
 	)
 	//
-	return constraintTranslator[W, F]{program, rangeTables, sendPorts, maxStaticWidth}
+	return constraintTranslator[W, F]{program, rangeTables, rangeModules, sendPorts, maxStaticWidth}
 }
 
 // addSendPort records a send port for the bus of a given (global) callee.

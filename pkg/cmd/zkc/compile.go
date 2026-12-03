@@ -239,7 +239,8 @@ func printArtifacts[F field.Element[F], W vm.Word[W]](ast *ast.Program, bf *cons
 		preSplit := vm.TransformForTracing[vm.Uint, vm.Uint](bf.RawProgram(),
 			vm.DEFAULT_TRANSFORMS.Ignore("split-registers").Validate(false))
 		// Print stats
-		PrintCompileStats(bf.AirConstraints(), preSplit, config.order, config.packedLookups, config.statsMatrix)
+		PrintCompileStats(bf.AirConstraints(), preSplit, bf.TracingProgram(),
+			config.order, config.packedLookups, config.statsMatrix)
 	}
 }
 

@@ -340,21 +340,22 @@ func renderDegreeCellTable(title string, degs, cells []uint, weights map[dnKey]u
 
 // PrintCompileStats prints summary statistics about the modules of a generated
 // AIR schema, one row per module.  When matrix is set (-v), the degree / cell
-// count distribution behind the complexity column is reported as well.  Register widths (pre-splitting) and
-// constraint degrees are gathered from the pre-split bytecode program (ir) and
-// the post-split AIR schema respectively.  The order argument determines how the
+// count distribution behind the complexity column is reported as well.  Register
+// widths are gathered from preSplitIR, module types and program counters from
+// tracingIR, and constraint degrees from the AIR schema.  The order argument determines how the
 // modules are ordered (see orderModules), whilst packedLookups is the number of
 // lookups the prover packs into a single column.
-func PrintCompileStats[F field.Element[F], W vm.Word[W]](air schema.Schema[F], ir vm.Program[W],
-	order string, packedLookups uint, matrix bool) {
+func PrintCompileStats[F field.Element[F], W vm.Word[W]](air schema.Schema[F], preSplitIR vm.Program[vm.Uint],
+	tracingIR vm.Program[W], order string, packedLookups uint, matrix bool) {
 	var (
 		// Pre-split register histograms, keyed by module name.
-		preSplit = preSplitRegisters(ir)
+		preSplit = indexBytecodeModules(preSplitIR)
+		actual   = indexBytecodeModules(tracingIR)
 		stats    []moduleStats
 	)
 	// Gather per-module statistics from the AIR schema.
 	for iter := air.Modules(); iter.HasNext(); {
-		stats = append(stats, summariseAirModule(iter.Next(), preSplit))
+		stats = append(stats, summariseAirModule(iter.Next(), preSplit, actual))
 	}
 	//
 	orderModules(stats, order)
@@ -433,9 +434,9 @@ func lessByOrder(a, b moduleStats, order string) bool {
 	}
 }
 
-// preSplitInfo captures the pre-splitting register breakdown for a single
-// module of the bytecode program.
-type preSplitInfo struct {
+// bytecodeModuleInfo captures the module metadata and register breakdown for a
+// single module of a bytecode program.
+type bytecodeModuleInfo struct {
 	// typ is the module type: "function", "memory", "native" or "static".
 	typ string
 	// widths maps register bitwidth to the number of registers of that width.
@@ -446,14 +447,14 @@ type preSplitInfo struct {
 	pcMax uint
 }
 
-// preSplitRegisters builds, for each module in the bytecode program, its type
+// indexBytecodeModules builds, for each module in the bytecode program, its type
 // and a histogram mapping register bitwidth to the number of registers of that
 // width, plus a separate count of native (bitwidth-less) registers.
-func preSplitRegisters[W vm.Word[W]](ir vm.Program[W]) map[string]preSplitInfo {
-	var info = make(map[string]preSplitInfo)
+func indexBytecodeModules[W vm.Word[W]](ir vm.Program[W]) map[string]bytecodeModuleInfo {
+	var info = make(map[string]bytecodeModuleInfo)
 	//
 	for _, m := range ir.Modules() {
-		var entry = preSplitInfo{typ: moduleType(m), widths: make(map[uint]uint)}
+		var entry = bytecodeModuleInfo{typ: moduleType(m), widths: make(map[uint]uint)}
 		// The maximum program-counter value is the number of bytecode lines (line
 		// indices plus the one-past-the-end halt value).  Only non-native
 		// functions carry a program counter.
@@ -517,14 +518,14 @@ func isGenerated(name string) bool {
 
 // summariseAirModule gathers the summary statistics for a single AIR module.
 func summariseAirModule[F field.Element[F]](mod schema.Module[F],
-	preSplit map[string]preSplitInfo) moduleStats {
+	preSplit, actual map[string]bytecodeModuleInfo) moduleStats {
 	//
 	var stats = moduleStats{
 		name:          mod.Name(),
 		preSplit:      make(map[uint]uint),
 		dn:            make(map[dnKey]uint),
 		lookupTargets: make(map[schema.ModuleId]uint),
-		pcMax:         preSplit[mod.Name()].pcMax,
+		pcMax:         actual[mod.Name()].pcMax,
 	}
 	//
 	switch {
@@ -544,16 +545,25 @@ func summariseAirModule[F field.Element[F]](mod schema.Module[F],
 		stats.postRegs = mod.Width()
 	default:
 		// Regular module (function or memory): report the full breakdown.
-		info := preSplit[mod.Name()]
-		stats.typ = info.typ
+		info, ok := actual[mod.Name()]
 		stats.postRegs = mod.Width()
+		// Generated helpers can differ between the pre-split and tracing programs.
+		if ok {
+			stats.typ = info.typ
+		} else if strings.HasPrefix(mod.Name(), vm.RANGE_MODULE_PREFIX) {
+			// Recursive range modules are computed during trace expansion.
+			stats.typ = "function"
+		} else {
+			panic(fmt.Sprintf("AIR module %s has no counterpart in the tracing program", mod.Name()))
+		}
 		// Pre-split register widths are only meaningful (and field-independent)
 		// for user-defined modules.  Compiler-generated modules (e.g. the
-		// recursive $range_* range checkers) have no pre-split form and their
+		// recursive $range_* range modules) have no pre-split form and their
 		// register widths depend on the field, so leave those columns blank.
 		if !isGenerated(mod.Name()) {
-			stats.preSplit = info.widths
-			stats.preNative = info.native
+			before := preSplit[mod.Name()]
+			stats.preSplit = before.widths
+			stats.preNative = before.native
 		}
 		//
 		for iter := mod.Constraints(); iter.HasNext(); {

@@ -36,6 +36,25 @@ var DEFAULT_TRANSFORMS = transform.DEFAULT_CONFIG
 // into a range module.
 const MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK = transform.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK
 
+// RANGE_MODULE_PREFIX is the prefix of the name of every range module: the
+// range module for a width N is named "$range_uN".
+const RANGE_MODULE_PREFIX = transform.RANGE_MODULE_PREFIX
+
+// RANGE_VALUE_NAME is the name of the column of a range module holding the
+// values in range, which is the recipient of range-proof lookups.
+const RANGE_VALUE_NAME = transform.RANGE_VALUE_NAME
+
+// RangeSplit records how a width too wide for a static range table is
+// destructured into a low half and a high half (see RangeSplits).
+type RangeSplit = transform.RangeSplit
+
+// RangeSplits determines, for a program transformed for tracing, how each width
+// too wide for a static range table is destructured into two halves in order
+// to be range-proved.
+func RangeSplits[W Word[W]](p Program[W]) map[uint]RangeSplit {
+	return transform.RangeSplits(p)
+}
+
 // TransformForExecution applies a transformation pipeline suitable for (fast
 // mode) execution, whilst applying the given transformation configuration (e.g.
 // to ignore any pipeline stages requested for debugging, etc).  The target word
@@ -474,9 +493,11 @@ func SplitRegisters[W word.Word[W]](field field.Config) Transform[W] {
 	return Transform[W]{SPLIT_REGISTERS, noPrecondition, transformer}
 }
 
-// AddRangeChecks adds a range-proof constraint for each register in the program.
-// This is done by adding lookups from each (non-constant) register to a precomputed
-// table of all valid values for that register width.
+// AddRangeChecks adds the static range tables against which the registers of
+// the program are range-proved: one precomputed table of all valid values for
+// each register width which is small enough.  The lookups into these tables
+// (and the range proofs of wider registers) are added when generating
+// constraints.
 func AddRangeChecks[W word.Word[W]]() Transform[W] {
 	var (
 		transformer = transform.AddRangeChecks[W]
