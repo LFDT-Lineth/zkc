@@ -104,6 +104,7 @@ func (p *constraintTranslator[W, F]) addRangeProofConstraints(mod *schema.Table[
 			// added are range-checked. Note that len(mod.Registers()) >= len(regs)
 			continue
 		}
+
 		p.addRegisterRangeProof(mod, ctx, uint(i), reg)
 	}
 }
@@ -201,7 +202,11 @@ func smallRangeCheck[F field.Element[F]](r Expr[F], width uint) Expr[F] {
 }
 
 // Emits a range check constraint for a given register
-func (p *constraintTranslator[W, F]) addRegisterRangeProof(mod *schema.Table[F], ctx schema.ModuleId, regIndex uint, reg register.Register[F]) {
+func (p *constraintTranslator[W, F]) addRegisterRangeProof(
+	mod *schema.Table[F],
+	ctx schema.ModuleId,
+	regIndex uint,
+	reg register.Register[F]) {
 	if reg.IsNative() {
 		// Native (field-element) registers are not range-checked.
 		return

@@ -42,10 +42,12 @@ fn main() {
 	config := codegen.DEFAULT_CONFIG.
 		Field(field.GOLDILOCKS_32).
 		MaxStaticHeight(codegen.DEFAULT_MAX_STATIC_HEIGHT)
+
 	astProg, _, errs := compiler.Compile(field.GOLDILOCKS_32, codegen.DEFAULT_MAX_STATIC_HEIGHT, *srcfile)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected compilation errors: %v", errs)
 	}
+
 	prog, errs := ast.Compile(astProg, config)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected code generation errors: %v", errs)
@@ -59,10 +61,12 @@ fn main() {
 	inputs := map[string]bit.Array{
 		"data": bit.NewArray([]byte{0, 1}, 16, bit.BigEndian),
 	}
+
 	_, trOpt, traceErrs := binfile.Trace(inputs, traceCfg)
 	if len(traceErrs) > 0 || trOpt.IsEmpty() {
 		t.Fatalf("unexpected trace errors: %v", traceErrs)
 	}
+
 	tr := trOpt.Unwrap()
 
 	// Ensure the trace is valid:
@@ -87,11 +91,13 @@ fn main() {
 	}
 
 	foundRangeFailure := false
+
 	for _, f := range failures {
 		if strings.Contains(f.Handle(), "range_u16") || strings.Contains(f.Message(), "range_u16") {
 			foundRangeFailure = true
 		}
 	}
+
 	if !foundRangeFailure {
 		t.Fatalf("expected a range_u16 failure, got: %v", failures)
 	}
@@ -103,25 +109,30 @@ func corruptTraceColumn(t *testing.T, tr trace.LazyTrace[goldilocks.Element],
 	t.Helper()
 
 	corrupted := false
+
 	futures := make([]trace.Future[goldilocks.Element], tr.Len())
 	for i := uint(0); i < tr.Len(); i++ {
 		shard, shardErrs := tr.Get(i)
 		if len(shardErrs) > 0 {
 			t.Fatalf("unexpected error loading trace shard %d: %v", i, shardErrs)
 		}
+
 		if shard.HasValue() {
 			sh := shard.Unwrap()
+
 			modules := sh.Modules().Collect()
 			for mid := range modules {
 				mod := modules[mid]
 				if mod.Name() != moduleName {
 					continue
 				}
+
 				if cid, ok := mod.Descriptor().ColumnOf(columnName); ok {
 					oldCol := mod.Column(cid)
 					if oldCol == nil {
 						t.Fatalf("output column '%s' in native module '%s' has no data", columnName, moduleName)
 					}
+
 					if row >= oldCol.Len() {
 						t.Fatalf("row %d is outside column '%s' in native module '%s' (height %d)",
 							row, columnName, moduleName, oldCol.Len())
@@ -131,17 +142,20 @@ func corruptTraceColumn(t *testing.T, tr trace.LazyTrace[goldilocks.Element],
 					for colRow := uint(0); colRow < oldCol.Len(); colRow++ {
 						values[colRow] = oldCol.Get(colRow)
 					}
+
 					values[row] = field.BigInt[goldilocks.Element](value)
 
 					columns := make([]array.Array[goldilocks.Element], mod.Width())
 					for column := range columns {
 						columns[column] = mod.Column(uint(column))
 					}
+
 					columns[cid] = array.NewStaticArray[goldilocks.Element](oldCol.BitWidth(), values...)
 					modules[mid] = trace.NewModule(mod.Descriptor(), columns...)
 					corrupted = true
 				}
 			}
+
 			shard = util.Some(trace.NewShard(modules))
 		}
 
@@ -151,8 +165,10 @@ func corruptTraceColumn(t *testing.T, tr trace.LazyTrace[goldilocks.Element],
 			return captured, capturedErrs
 		}
 	}
+
 	if !corrupted {
 		t.Fatalf("could not find column '%s' in native module '%s'", columnName, moduleName)
 	}
+
 	return trace.NewLazyTrace(futures...)
 }
