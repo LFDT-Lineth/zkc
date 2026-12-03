@@ -284,46 +284,6 @@ func printIndent(indent uint) {
 	}
 }
 
-func printBinaryFileHeader[F field.Element[F], W vm.Word[W]](binf *constraints.BinaryFile[F, W]) {
-	header := binf.Header()
-	//
-	fmt.Printf("Format: %d.%d\n", header.MajorVersion, header.MinorVersion)
-	// Attempt to parse metadata
-	metadata, err := header.GetMetaData()
-	//
-	if err != nil {
-		fmt.Println(err.Error())
-		os.Exit(1)
-	} else if !metadata.IsEmpty() {
-		fmt.Println("Metadata:")
-		//
-		printTypedMetadata(1, metadata)
-	}
-}
-
-func printTypedMetadata(indent uint, metadata typed.Map) {
-	for _, k := range metadata.Keys() {
-		printIndent(indent)
-		//
-		if val, ok := metadata.String(k); ok {
-			fmt.Printf("%s: %s\n", k, val)
-		} else if val, ok := metadata.Map(k); ok {
-			fmt.Printf("%s:\n", k)
-			printTypedMetadata(indent+1, val)
-		} else if metadata.Nil(k) {
-			fmt.Printf("%s: (nil)\n", k)
-		} else {
-			fmt.Printf("%s: ???\n", k)
-		}
-	}
-}
-
-func printIndent(indent uint) {
-	for i := uint(0); i < indent; i++ {
-		fmt.Print("\t")
-	}
-}
-
 // ============================================================================
 // AST
 // ============================================================================
