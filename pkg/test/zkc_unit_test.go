@@ -966,6 +966,13 @@ func Test_ZkcUnit_Bitwise_22(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/bitwise_22", DEFAULT_UNIT_CONFIG)
 }
 
+// This tests AND/OR/XOR on operands of widths (u23 and u24) whose helpers are
+// destructured unevenly, such that one helper is reused by another (leaving a
+// single bit which is inlined).
+func Test_ZkcUnit_Bitwise_23(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_23", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Shift Tests
 // ===================================================================
