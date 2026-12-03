@@ -66,9 +66,11 @@ func (p *arrayIterator[T]) Clone() Iterator[T] {
 //
 //nolint:revive
 func (p *arrayIterator[T]) Collect() []T {
-	items := make([]T, len(p.items))
-	copy(items, p.items)
-
+	items := make([]T, p.Count())
+	copy(items, p.items[p.index:])
+	// Drain iterator
+	p.index = uint(len(p.items))
+	//
 	return items
 }
 
@@ -91,8 +93,10 @@ func (p *arrayIterator[T]) Find(predicate Predicate[T]) (uint, bool) {
 //
 //nolint:revive
 func (p *arrayIterator[T]) Nth(n uint) T {
-	p.index = n
-	return p.items[n]
+	// Skip over n items
+	p.index += n
+	// Return next item
+	return p.Next()
 }
 
 // reverseArrayIterator iterates over a slice in reverse order (last element

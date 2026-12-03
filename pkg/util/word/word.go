@@ -47,10 +47,3 @@ type Word[T any] interface {
 	// Returns value of word as an unsigned integer (truncated for 64bits).
 	Uint64() uint64
 }
-
-// Uint64 constructs a word from a given uint64 value.
-func Uint64[W Word[W]](value uint64) W {
-	var word W
-	// Easy as
-	return word.SetUint64(value)
-}

@@ -82,11 +82,6 @@ func (p *Constant[F, T]) Lisp(global bool, mapping register.Map[F]) sexp.SExp {
 	var val big.Int
 	//
 	val.SetBytes(p.Value.Bytes())
-	// // Check if power of 2
-	// if n, ok := IsPowerOf2(val); ok && n > 8 {
-	// 	// Not power of 2
-	// 	return sexp.NewSymbol(fmt.Sprintf("2^%d", n))
-	// }
 	//
 	return sexp.NewNumber(val)
 }
@@ -119,20 +114,4 @@ func (p *Constant[F, T]) ValueRange() util_math.Interval {
 	c.SetBytes(p.Value.Bytes())
 	// Return as interval
 	return util_math.NewInterval(c, c)
-}
-
-// IsPowerOf2 checks whether a given big integer matches 2^n for some n and, if
-// so, n is returned.
-func IsPowerOf2(val big.Int) (n uint, ok bool) {
-	w := val.BitLen()
-	//
-	if w > 0 {
-		m := big.NewInt(2)
-		// compute 2^n-1
-		m.Exp(m, big.NewInt(int64(w-1)), nil)
-		// check for match
-		return uint(w - 1), val.Cmp(m) == 0
-	}
-	//
-	return 0, false
 }

@@ -12,8 +12,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package util
 
-import "math"
-
 // Counter is a simple countdown which fires (returns true from Tick) once every
 // `initial` ticks.  It begins at its initial value and, on each Tick,
 // decrements the current count; upon reaching zero it resets to the initial
@@ -29,11 +27,6 @@ type Counter struct {
 // NewCounter constructs a counter which fires every n ticks.
 func NewCounter(n uint64) Counter {
 	return Counter{n, n}
-}
-
-// NewCounterOnce constructs a counter which fires once after n ticks.
-func NewCounterOnce(initial uint64) Counter {
-	return Counter{initial, math.MaxUint64}
 }
 
 // WithCount initialises the current count to the given value, overriding

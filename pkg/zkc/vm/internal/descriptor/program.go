@@ -33,19 +33,6 @@ const (
 	moduleMemoryTag
 )
 
-// MapProgram applies a mapping function to all modules within this program,
-// producing an array of mapped items.  Returned items are guaranteed to be in
-// the same order as in the original program.
-func MapProgram[W word.Word[W], T any](p Program[W], mapper func(uint, Module[W]) T) []T {
-	var mapping = make([]T, len(p.modules))
-	//
-	for i, m := range p.modules {
-		mapping[i] = mapper(uint(i), m)
-	}
-	//
-	return mapping
-}
-
 // ProgramPoint identifies a specific bytecode instruction within a given
 // bytecode program.
 type ProgramPoint struct {

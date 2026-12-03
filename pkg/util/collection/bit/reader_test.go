@@ -67,6 +67,11 @@ func checkLsReader(t *testing.T, offset uint, nbits uint, src []byte, expected [
 		reader = NewReader(src)
 		buf    = make([]byte, len(src))
 	)
+	//
+	if reader.Remaining() < offset+nbits {
+		t.Errorf("insufficient bits (expected %d, have %d)", offset+nbits, reader.Remaining())
+		return
+	}
 	// Set junk in buf.  This is useful to check that the final byte is cleared
 	// for all bits.
 	for i := range buf {

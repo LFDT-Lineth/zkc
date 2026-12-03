@@ -86,11 +86,6 @@ func (p *Parser) SourceMap() *source.Map[SExp] {
 	return p.srcmap
 }
 
-// Text returns the underlying text for this parser.
-func (p *Parser) Text() []rune {
-	return p.text
-}
-
 // Parse a given string into an S-Expression, or produce an error.
 func (p *Parser) Parse() (SExp, *source.SyntaxError) {
 	var term SExp
@@ -128,7 +123,7 @@ func (p *Parser) Parse() (SExp, *source.SyntaxError) {
 			return nil, err
 		}
 		// Done
-		term = &Set{elements}
+		term = NewSet(elements)
 	} else if len(token) == 1 && token[0] == '[' {
 		elements, err := p.parseSequence(']')
 		// Check for error
@@ -136,7 +131,7 @@ func (p *Parser) Parse() (SExp, *source.SyntaxError) {
 			return nil, err
 		}
 		// Done
-		term = &Array{elements}
+		term = NewArray(elements)
 	} else {
 		// Must be a symbol
 		term = &Symbol{string(token)}

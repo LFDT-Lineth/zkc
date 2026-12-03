@@ -141,7 +141,7 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array
 		traceable bool
 	)
 	// fast mode execution to generate checkpoints
-	if gogen := p.config.gogen; gogen.HasValue() {
+	if gogen := p.config.GoGen(); gogen.HasValue() {
 		// TODO: drop gogen program and use execution program directly.  See
 		// #2332
 		outputs, traceable, errors = BootAndCheckpointWithGogen(p.gogenProgram, inputs, strategy, gogen.Unwrap())

@@ -33,34 +33,6 @@ type BranchConjunction = logical.Conjunction[BranchId, BranchEquality]
 // BranchEquality represents an atomic branch equality
 type BranchEquality = logical.Equality[BranchId]
 
-// BranchTransferFunction represents a transfer function over branch state.
-type BranchTransferFunction[I any] func(offset uint, code I, state Branch) []Transfer[Branch]
-
-// ============================================================================
-
-// Branch adapts a branch condition to be an instance of State.
-type Branch struct {
-	Condition BranchCondition
-}
-
-// Join implementation for State interface
-func (p Branch) Join(st Branch) Branch {
-	return Branch{p.Condition.Or(st.Condition)}
-}
-
-// String implementation for State interface
-func (p Branch) String(mapping func(RegisterId) string) string {
-	return p.Condition.String(func(rid BranchId) string {
-		var name = mapping(rid.Id)
-		//
-		if rid.Forwarding {
-			return name
-		}
-		//
-		return fmt.Sprintf("'%s", name)
-	})
-}
-
 // ============================================================================
 
 // BranchId represents a set of one or more registers which can additionally

@@ -57,12 +57,6 @@ func Pow2(n uint) *big.Int {
 	return m
 }
 
-// NegPow2 computes minus two reaised to a given power (i.e. -2^n)
-func NegPow2(n uint) *big.Int {
-	val := Pow2(n)
-	return val.Neg(val)
-}
-
 // FloorLog2 computes the floor of the base-2 logarithm of a given number, returning 0 for 0.
 func FloorLog2(n uint) uint {
 	if n == 0 {
