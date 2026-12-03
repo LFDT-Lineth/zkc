@@ -153,9 +153,7 @@ func (p *bitwiseHelpers[W]) invoke(width uint, sources []bytecode.RegisterId,
 		// results are the (per-operation) data lines.
 		return bytecode.NewMemRead[W](uint16(p.ensureTable()), sources, targets)
 	}
-	//
-	util.Assert(width <= p.helperWidth, "unexpected bitwise operation of width %d", width)
-	//
+
 	return bytecode.CallFun[W](uint16(p.ensureHelper()), sources, targets)
 }
 
@@ -280,6 +278,7 @@ func materialiseRight[W Word[W]](b *bytecode.Bitwise[W], registers split.Allocat
 		return b.Right.AsRegister(), nil
 	}
 	//
+	// TODO: constant register, see: https://github.com/LFDT-Lineth/zkc/issues/2000
 	reg := registers.Allocate("loxa", util.Some(uint(b.Bitwidth)))
 	//
 	return reg, []Bytecode[W]{bytecode.LoadConst(reg, b.Right.AsConstant(), b.Bitwidth)}
@@ -346,10 +345,9 @@ func emitUnitBitwise[W Word[W]](op bytecode.Operation, registers split.Allocator
 
 // newBitwiseHelper builds the helper function for bitwise AND/OR/XOR.  This
 // destructures each operand into chunks, applies every operation chunk-by-chunk
-// and reassembles the results.  A chunk has the width of the static table from
-// which it is read, though the most significant chunk is narrower when that
-// does not divide the helper's width.  If there is no table, then chunks are
-// instead single bits to which the operations are applied arithmetically.
+// and reassembles the results.  Chunks use the static table, except that
+// single-bit chunks are computed arithmetically.  If there is no table, chunks
+// are single bits and are all computed arithmetically.
 func newBitwiseHelper[W Word[W]](helpers *bitwiseHelpers[W]) descriptor.Module[W] {
 	var (
 		b       = newBitwiseHelperBuilder[W](helpers.helperWidth)
@@ -464,13 +462,13 @@ func (p *bitwiseHelperBuilder[W]) emit(insn Bytecode[W]) {
 
 // applyChunk emits the code applying every operation to the given chunk (of
 // the given width) of the two operands, returning the results in bitwiseOps
-// order.  The chunk is read from the static table or, if there is none, is a
-// single bit to which the operations are applied arithmetically.
+// order. Single-bit chunks, and all chunks when there is no table, are
+// computed arithmetically; wider chunks use the static table.
 func (p *bitwiseHelperBuilder[W]) applyChunk(helpers *bitwiseHelpers[W], index int, width uint,
 	lhs, rhs bytecode.RegisterId) []bytecode.RegisterId {
 	var res = make([]bytecode.RegisterId, len(bitwiseOps))
 	//
-	if helpers.tableWidth == 0 {
+	if helpers.tableWidth == 0 || width == 1 {
 		for i, op := range bitwiseOps {
 			res[i] = p.combineBit(op, lhs, rhs)
 		}
