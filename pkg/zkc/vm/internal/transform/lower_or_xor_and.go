@@ -97,7 +97,7 @@ func scanBitwiseWidth[W Word[W]](modules []descriptor.Module[W]) uint {
 				b, ok := insn.(*bytecode.Bitwise[W])
 				//
 				if ok && bitwiseOpIndex(b.Op) >= 0 && lowerConstantBitwise(b) == nil {
-					width = max(width, bitwiseOperandWidth(b, fn.Registers()))
+					width = max(width, uint(b.Bitwidth))
 				}
 			}
 		}
@@ -213,7 +213,7 @@ func lowerBitwiseAndOrXor[W Word[W]](
 		return code
 	}
 	// Determine bitwidth of bitwise operation
-	p := bitwiseOperandWidth(b, registers.Registers())
+	p := uint(b.Bitwidth)
 	// Materialise a constant right operand into a register, since both the
 	// unit-arithmetic and table paths below operate on registers only.
 
@@ -282,18 +282,6 @@ func materialiseRight[W Word[W]](b *bytecode.Bitwise[W], registers split.Allocat
 	reg := registers.Allocate("loxa", util.Some(uint(b.Bitwidth)))
 	//
 	return reg, []Bytecode[W]{bytecode.LoadConst(reg, b.Right.AsConstant(), b.Bitwidth)}
-}
-
-// bitwiseOperandWidth determines the operand width for a given AND/OR/XOR,
-// being that of its widest operand.
-func bitwiseOperandWidth[W word.Word[W]](b *bytecode.Bitwise[W], regs []Register[W]) uint {
-	if b.Right.IsConstant() {
-		// A constant is materialised at the instruction's width (see
-		// materialiseRight).
-		return max(maxBitwidthOf(regs, b.Left), uint(b.Bitwidth))
-	}
-	//
-	return maxBitwidthOf(regs, b.Left, b.Right.AsRegister())
 }
 
 // emitUnitBitwise inlines a single-bit AND/OR/XOR of left and right into target,

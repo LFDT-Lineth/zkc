@@ -34,10 +34,13 @@ import (
 // > x1 = y1 & z1
 //
 // The same limb-wise decomposition applies to OR and XOR.  Thus, we can see
-// that splitting bitwise operations is relatively straightforward.
+// that splitting bitwise operations is relatively straightforward.  A bitwise
+// NOT is likewise split limb-wise, but at the width of the instruction.
 func Bitwise[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *bytecode.Bitwise[W],
 ) []Bytecode[W] {
-	if insn.Right.IsConstant() {
+	if insn.Op == bytecode.OP_NOT {
+		return bitwiseNot(mapping, alloc, insn)
+	} else if insn.Right.IsConstant() {
 		return bitwiseConst(mapping, alloc, insn)
 	}
 	//
@@ -100,8 +103,6 @@ func newBitwiseBytecode[W word.Word[W]](op bytecode.Operation, mapping LimbsMap[
 		return newOrBytecode[W](bitwidth, target, sources...)
 	case bytecode.OP_XOR:
 		return newXorBytecode[W](bitwidth, target, sources...)
-	case bytecode.OP_NOT:
-		return newNotBytecode[W](bitwidth, target, sources[0])
 	default:
 		panic("unknown bitwise operator")
 	}
@@ -143,6 +144,71 @@ func newNotBytecode[W word.Word[W]](bitwidth uint, target RegisterId, source Reg
 	//
 	return bytecode.NewBitwise(bytecode.OP_NOT, target, source,
 		bytecode.NewRegisterOperand[W](source), util.Cast[uint16](bitwidth))
+}
+
+// bitwiseNot splits a bitwise NOT into one instruction per limb.  Unlike AND,
+// OR and XOR, a complement does not map zero bits to zero bits, so the width at
+// which it is taken matters.  That width is carried by the instruction itself,
+// and need not match the width of either register involved.  For example,
+// where x is u8 and y is u16, the following are not equivalent:
+//
+// > y = ~(x as u16)     which compiles to     y = ~x [u16]
+// > y = (~x) as u16     which compiles to     y = ~x [u8]
+//
+// The first widens x and then complements it, so the (zero) high byte of x is
+// complemented to ones.  The second complements x and then widens the result,
+// so the high byte of y is zero.  Splitting y into u8 limbs (i.e. y = y1::y0)
+// therefore gives, respectively:
+//
+// > y0 = ~x [u8]          > y0 = ~x [u8]
+// > y1 = 0xff             > y1 = 0x00
+//
+// Conversely, a narrowed operand such as "~(y as u8)" occupies a register which
+// is wider than the instruction.  In this case, only those limbs within the
+// width of the instruction are complemented.
+func bitwiseNot[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *bytecode.Bitwise[W],
+) []Bytecode[W] {
+	var (
+		zero      W
+		bytecodes []Bytecode[W]
+		//
+		targets = mapping.LimbIds(insn.Target)
+		sources = mapping.LimbIds(insn.Left)
+		// Widths of the limbs spanned by the instruction, which align with
+		// those of the registers as all are split least-significant limb first.
+		widths = descriptor.LimbWidths(mapping.RegisterWidth(), uint(insn.Bitwidth))
+	)
+	//
+	for i := range max(len(targets), len(widths)) {
+		var (
+			target   RegisterId
+			code     Bytecode[W]
+			bwTarget uint16
+		)
+		// A result limb beyond the target must be zero (i.e. is an overflow
+		// otherwise).
+		if i >= len(targets) {
+			target = alloc.ZeroRegister()
+		} else {
+			target = targets[i]
+			bwTarget = util.Cast[uint16](mapping.Limb(target).Bitwidth().Unwrap())
+		}
+		//
+		switch {
+		case i >= len(widths):
+			// Beyond the instruction's width, hence zero.
+			code = bytecode.LoadConst(target, zero, bwTarget)
+		case i < len(sources):
+			code = newNotBytecode[W](widths[i], target, sources[i])
+		default:
+			// Source has no limb here (i.e. is zero extended), hence all ones.
+			code = bytecode.LoadConst(target, zero.Not(widths[i]), bwTarget)
+		}
+		//
+		bytecodes = append(bytecodes, code)
+	}
+	//
+	return bytecodes
 }
 
 // bitwiseConst splits a bitwise AND, OR or XOR against a constant operand into

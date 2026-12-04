@@ -1,0 +1,49 @@
+pub input data(address:u4) -> (w:u64)
+
+// AND/OR/XOR over narrowed operands, where the width of the operation is below
+// that of the registers holding its operands.
+fn main() {
+    var x:u64 = data[0]
+    var y:u64 = data[1]
+    var z:u8 = data[2] as u8
+    var exp_and:u20 = data[3] as u20
+    var exp_or:u20 = data[4] as u20
+    var exp_xor:u20 = data[5] as u20
+    var exp_mixed_and:u20 = data[6] as u20
+    var exp_mixed_or:u20 = data[7] as u20
+    var exp_mixed_xor:u20 = data[8] as u20
+    var exp_masked:u20 = data[9] as u20
+
+    // Both operands narrowed.
+    var and:u20 = (x as u20) & (y as u20)
+    var or:u20 = (x as u20) | (y as u20)
+    var xor:u20 = (x as u20) ^ (y as u20)
+    // One operand narrowed, the other widened.
+    var mixed_and:u20 = (x as u20) & (z as u20)
+    var mixed_or:u20 = (x as u20) | (z as u20)
+    var mixed_xor:u20 = (x as u20) ^ (z as u20)
+    // Narrowed operand against a constant.
+    var masked:u20 = (x as u20) & 0xf0f0f
+
+    if exp_and != and {
+        fail
+    }
+    if exp_or != or {
+        fail
+    }
+    if exp_xor != xor {
+        fail
+    }
+    if exp_mixed_and != mixed_and {
+        fail
+    }
+    if exp_mixed_or != mixed_or {
+        fail
+    }
+    if exp_mixed_xor != mixed_xor {
+        fail
+    }
+    if exp_masked != masked {
+        fail
+    }
+}
