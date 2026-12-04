@@ -55,7 +55,7 @@ func LowerOrXorAnd[W Word[W]](program descriptor.Program[W]) descriptor.Program[
 		tableWidth = util_math.FloorLog2(program.MaxStaticHeight()) / 2
 		// The helper is as wide as the widest operation and no wider than a
 		// register, since every register it introduces must fit within one.
-		helperWidth = min(program.Field().RegisterWidth, scanBitwiseWidth(out))
+		helperWidth = scanBitwiseWidth(out)
 		helpers     = newBitwiseHelpers[W](uint(len(out)), tableWidth, helperWidth)
 	)
 	for i, mod := range out {
