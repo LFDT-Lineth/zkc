@@ -79,11 +79,6 @@ func (e *PseudoInverse[F]) Compute(tr trace.Shard[F], schema schema.Schema[F]) (
 func (e *PseudoInverse[F]) Validate(schema.Schema[F]) {
 }
 
-// RegistersExpanded identifies registers expanded by this assignment.
-func (e *PseudoInverse[F]) RegistersExpanded() []register.Ref {
-	return nil
-}
-
 // RegistersRead returns the set of columns that this assignment depends upon.
 // That can include input columns, as well as other computed columns.
 func (e *PseudoInverse[F]) RegistersRead() []register.Ref {

@@ -13,10 +13,7 @@
 package builder
 
 import (
-	"slices"
-
 	sc "github.com/LFDT-Lineth/zkc/pkg/schema"
-	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/iter"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
@@ -35,16 +32,13 @@ type Expander[F field.Element[F]] struct {
 	worklist []sc.Assignment[F]
 	// Records which columns are not ready.
 	notReady bit.Set
-	// Records set of columns being vertically expanded.
-	expanding bit.Set
 }
 
 // NewExpander constructs a new trace expander for a given set of assignments.
 func NewExpander[F field.Element[F]](width uint, assignments iter.Iterator[sc.Assignment[F]]) Expander[F] {
 	var (
-		notReady  bit.Set
-		expanding bit.Set
-		arr       = assignments.Collect()
+		notReady bit.Set
+		arr      = assignments.Collect()
 	)
 	// Mark every column which is written by an assignment as not yet ready.
 	// All other columns are therefore assumed to be ready.
@@ -53,14 +47,8 @@ func NewExpander[F field.Element[F]](width uint, assignments iter.Iterator[sc.As
 			notReady.Insert(ref.Index(width))
 		}
 	}
-	//
-	for _, ith := range arr {
-		for _, ref := range ith.RegistersExpanded() {
-			expanding.Insert(ref.Index(width))
-		}
-	}
 	// Done
-	return Expander[F]{width, arr, notReady, expanding}
+	return Expander[F]{width, arr, notReady}
 }
 
 // Done indicates whether all assignments have been processed, or not.
@@ -123,24 +111,11 @@ func (p *Expander[F]) Next(n uint) []sc.Assignment[F] {
 func (p *Expander[F]) isReady(i int) bool {
 	for _, ref := range p.worklist[i].RegistersRead() {
 		// Check whether dependency is ready
-		if p.notReady.Contains(ref.Index(p.width)) && !p.isExpandedBy(ref, i) {
+		if p.notReady.Contains(ref.Index(p.width)) {
 			// No, its not.
 			return false
 		}
 	}
 	//
 	return true
-}
-
-// isExpandedBy checks whether a given register is actually being expanded by a
-// given assignment.
-func (p *Expander[F]) isExpandedBy(ref register.Ref, i int) bool {
-	if p.expanding.Contains(ref.Index(p.width)) {
-		ith := p.worklist[i]
-		// Check whether the given register is actually written by this assignment
-		// or not.
-		return slices.Contains(ith.RegistersExpanded(), ref)
-	}
-	//
-	return false
 }
