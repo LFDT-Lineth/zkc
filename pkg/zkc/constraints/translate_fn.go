@@ -48,7 +48,15 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 	// interface (input / output registers) and skip all framing /
 	// instruction-level constraints.
 	if fn.IsNative() {
-		mod.AddRegisters(regs[:tracer.NativeInterfaceWidth(*fn)]...)
+		n := tracer.NativeInterfaceWidth(*fn)
+		mod.AddRegisters(regs[:n]...)
+		// By default, range-check output registers of native functions,
+		// see https://github.com/LFDT-Lineth/zkc/issues/2366
+		for i := fn.NumInputs(); i < n; i++ {
+			if fn.Registers()[i].IsRangeChecked() && !regs[i].IsNative() {
+				p.addRangeProof(mod, ctx, register.NewId(i), regs[i].Width())
+			}
+		}
 		//
 		return mod
 	}
