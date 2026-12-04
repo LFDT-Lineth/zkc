@@ -41,7 +41,7 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 	)
 	//
 	for i, m := range program.Modules() {
-		modules[i] = translator.translateModule(uint(i), m)
+		modules[i] = translator.translateModule(schema.ModuleId(i), m)
 	}
 	// Emit the bus connecting every global function with its call sites.  This
 	// can only happen now, since a bus spans modules and, hence, requires them
@@ -49,7 +49,7 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 	// as for lookups, placement is cosmetic but must be deterministic.
 	for i, m := range program.Modules() {
 		if fn, ok := m.(*vm.Function[W]); ok && fn.Kind().IsGlobal() {
-			modules = translator.translateMailbox(modules, vm.ModuleId(i), fn)
+			modules = translator.translateMailbox(modules, schema.ModuleId(i), fn)
 		}
 	}
 	// Include the recursive range modules constructed whilst translating, which
