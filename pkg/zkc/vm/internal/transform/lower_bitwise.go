@@ -85,7 +85,7 @@ func lowerBitwiseCode[W Word[W]](
 	//
 	switch bw.Op {
 	case bytecode.OP_NOT:
-		return inlineBitwiseNot(bw, registers)
+		return inlineBitwiseNot(bw)
 	case bytecode.OP_SHL, bytecode.OP_SHR:
 		return lowerBitwiseShlShr(bw, registers, helpers)
 	default:
@@ -159,35 +159,22 @@ func lowerBitwiseShlShr[W Word[W]](
 
 // inlineBitwiseNot emits ~x as (MASK - x) directly into the caller's bytecode
 // stream, where MASK = 2^width - 1.  No helper module is created.
-func inlineBitwiseNot[W Word[W]](b *bytecode.Bitwise[W], registers split.Allocator[W]) []Bytecode[W] {
+//
+// NOTE: the width is that of the instruction, which need not be that of its
+// operand register when the operand is cast.  A narrowed operand occupies a
+// wider register (whose value is known to fit the instruction's width), whilst
+// a widened operand occupies a narrower one whose (implicitly zero) high bits
+// must be complemented as well.
+func inlineBitwiseNot[W Word[W]](b *bytecode.Bitwise[W]) []Bytecode[W] {
 	var (
-		width = maxBitwidthOf(registers.Registers(), b.Uses()...)
-		zero  W
-		mask  = zero.Not(width)
+		zero W
+		mask = zero.Not(uint(b.Bitwidth))
 	)
 
 	return []Bytecode[W]{
 		// CSUB with constant = mask
 		bytecode.ConstSubVec([]bytecode.RegisterId{b.Target}, []bytecode.RegisterId{b.Left}, mask, b.Bitwidth),
 	}
-}
-
-func maxBitwidthOf[W Word[W]](regs []Register[W], targets ...bytecode.RegisterId) uint {
-	var w uint
-	//
-	for _, src := range targets {
-		reg := regs[src]
-
-		if reg.IsNative() {
-			panic("unexpected native register in bitwise lowering")
-		} else if reg.Bitwidth().Unwrap() == 0 {
-			panic(fmt.Sprintf("zero-width register: %s", reg.Name()))
-		}
-		//
-		w = max(w, reg.Bitwidth().Unwrap())
-	}
-
-	return w
 }
 
 // bitwiseOpName is the short name used in helper module names for a bitwise
