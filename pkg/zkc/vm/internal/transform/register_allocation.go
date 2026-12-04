@@ -547,9 +547,8 @@ func propagateLiveness[W Word[W]](pp ProgramPoint, bc Bytecode[W], liveness Live
 	case *bytecode.Fail[W]:
 		// Do nothing
 	case *bytecode.Ret[W]:
-		var numInputsOutputs = f.NumInputs() + f.NumOutputs()
 		// Construct liveness for function
-		for r := f.NumInputs(); r < numInputsOutputs; r++ {
+		for r := f.NumInputs(); r < f.NumInputOutputs(); r++ {
 			set.Insert(r)
 		}
 	case *bytecode.Jmp[W]:
