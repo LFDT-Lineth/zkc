@@ -45,6 +45,17 @@ func toRegisters[W vm.Word[W], F field.Element[F]](registers []vm.Register[W]) [
 	return regs
 }
 
+// toRegisterIds constructs a batch of sequential register ids.
+func toRegisterIds(n uint) []register.Id {
+	var regs = make([]register.Id, n)
+	//
+	for i := range n {
+		regs[i] = register.NewId(i)
+	}
+	//
+	return regs
+}
+
 // toFieldElements converts a slice of words into a slice of field elements.
 // This mirrors the memory-contents lowering previously performed by
 // WordToFieldMachine.

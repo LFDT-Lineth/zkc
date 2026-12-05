@@ -41,7 +41,7 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 	)
 	//
 	for i, m := range program.Modules() {
-		modules[i] = translator.translateModule(uint(i), m)
+		modules[i] = translator.translateModule(schema.ModuleId(i), m)
 	}
 	// Emit the bus connecting every global function with its call sites.  This
 	// can only happen now, since a bus spans modules and, hence, requires them
@@ -49,7 +49,7 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 	// as for lookups, placement is cosmetic but must be deterministic.
 	for i, m := range program.Modules() {
 		if fn, ok := m.(*vm.Function[W]); ok && fn.Kind().IsGlobal() {
-			translator.emitCallBus(modules[i], vm.ModuleId(i), fn)
+			modules = translator.translateMailbox(modules, schema.ModuleId(i), fn)
 		}
 	}
 	// Include the recursive range modules constructed whilst translating, which
@@ -82,10 +82,11 @@ type constraintTranslator[W vm.Word[W], F field.Element[F]] struct {
 	// $range_un module.
 	rangeModules *rangeModules[F]
 	// sendPorts records the send port of every call into a global function,
+	// localBuses records the send port of every call into a global function,
 	// keyed by the callee.  These are accumulated as each caller is translated,
 	// since a bus spans modules and, hence, can only be constructed once every
 	// module has been translated (see emitCallBus).
-	sendPorts map[vm.ModuleId][]constraint.Vector
+	localBuses map[schema.ModuleId][]constraint.Vector
 	// maxStaticWidth determines the maximum register width for which a static table
 	// can be use to range-check it. Wider registers require recursive range
 	// modules (see rangeModule).
@@ -104,16 +105,12 @@ func newConstraintTranslator[W vm.Word[W], F field.Element[F]](program vm.Progra
 		rangeTables = indexRangeTables[W, F](program, maxStaticWidth)
 		// Recursive range modules are constructed on demand.
 		rangeModules = newRangeModules[W, F](program)
-		// Accumulates the send port of every call into a global function.
-		sendPorts = make(map[vm.ModuleId][]constraint.Vector)
+		// Accumulates send / receive ports of for calls involving a global
+		// function.
+		localBuses = make(map[schema.ModuleId][]constraint.Vector)
 	)
 	//
-	return constraintTranslator[W, F]{program, rangeTables, rangeModules, sendPorts, maxStaticWidth}
-}
-
-// addSendPort records a send port for the bus of a given (global) callee.
-func (p *constraintTranslator[W, F]) addSendPort(calleeId vm.ModuleId, port constraint.Vector) {
-	p.sendPorts[calleeId] = append(p.sendPorts[calleeId], port)
+	return constraintTranslator[W, F]{program, rangeTables, rangeModules, localBuses, maxStaticWidth}
 }
 
 func (p *constraintTranslator[W, F]) translateModule(ctx schema.ModuleId, m vm.Module[W]) mir.Module[F] {
