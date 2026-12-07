@@ -95,8 +95,11 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
-	var hasConstant = insn.Constant.Cmp64(0) != 0
+	if insn.Op == bytecode.OP_CSUB {
+		return len(insn.Source) >= 2
+	}
 	//
+	var hasConstant = insn.Constant.Cmp64(0) != 0
 	return len(insn.Source) > 2 || (len(insn.Source) == 2 && hasConstant)
 }
 
