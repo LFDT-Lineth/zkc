@@ -24,6 +24,10 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
+// borrowRegisterPrefix names a borrow line allocated while splitting a
+// subtraction.  With allocatedRegisterNumerator it yields names such as "b$5".
+const borrowRegisterPrefix = "b"
+
 // partSub "partial sub" represents a subtraction created during splitting which
 // contributes towards the overall subtraction.
 type partSub[W word.Word[W]] struct {
@@ -275,8 +279,8 @@ func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W
 		// u1 borrow lines are always required for subtraction.
 		if i+1 < len(chunks) {
 			var (
-				// allocate new borrow line
-				borrow = alloc.Allocate("b", util.Some[uint](1))
+				// allocate new borrow line with name "b$N"
+				borrow = alloc.Allocate(borrowRegisterPrefix, util.Some[uint](1))
 			)
 			// insert borrow line
 			chunks[i].targets = append(chunks[i].targets, borrow)
@@ -318,9 +322,9 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 }
 
 // isSourceBorrow reports whether source is a borrow inserted by insertSubBorrowLines.
-// Those registers are allocated as "b$N" with width 1
+// Those registers are allocated as "b$N" with width 1.
 func isSourceBorrow[W word.Word[W]](alloc Allocator[W], source RegisterId) bool {
 	var reg = alloc.Register(source)
 	//
-	return reg.Bitwidth().UnwrapOr(0) == 1 && strings.HasPrefix(reg.Name(), "b$")
+	return reg.Bitwidth().UnwrapOr(0) == 1 && strings.HasPrefix(reg.Name(), borrowRegisterPrefix+allocatedRegisterNumerator)
 }
