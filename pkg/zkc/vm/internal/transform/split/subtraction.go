@@ -14,6 +14,8 @@
 package split
 
 import (
+	"strings"
+
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/lazy"
@@ -66,12 +68,11 @@ func Subtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *
 // Check whether this subtraction actually requires splitting or not.  This is
 // important since, if it doesn't need splitting, then it doesn't need to be
 // broken up.
-// A subtraction requires splitting
-// - when a source register must be
-// - a constant is split only when it exceeds the register width and the target
-// is narrower than the bandwidth.
-// A constant subtraction immediate is split whenever it exceeds the register
-// width.
+// A subtraction requires splitting:
+//   - when a source register must be split, because it maps to more than one limb;
+//   - when a constant-subtraction immediate exceeds the register width;
+//   - when a subtraction constant exceeds the register width and the target is
+//     narrower than the bandwidth.
 func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
 	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
 	//
@@ -178,7 +179,9 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	}
 	// Handle CSUB case
 	if insn.Op == bytecode.OP_CSUB {
-		return append(array.Map(chunks, csubAssignment[W]), context...)
+		return append(array.Map(chunks, func(_ uint, chunk partSub[W]) Bytecode[W] {
+			return csubAssignment(alloc, chunk)
+		}), context...)
 	}
 	// Convert chunks into assignments
 	return append(array.Map(chunks, subAssignment[W]), context...)
@@ -298,12 +301,26 @@ func subAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
 
 // csubAssignment lowers a chunk back into a concrete unsigned constantMinusVector
 // instruction.
-func csubAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
+func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Bytecode[W] {
 	var zero W
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
 	}
+	// The only source is an incoming borrow and the constant is zero, so this
+	// chunk copies that borrow (sign = b).  Emit a SUB, which keeps the borrow
+	// as the minuend.
+	if len(chunk.sources) == 1 && isSourceBorrow(alloc, chunk.sources[0]) && chunk.constant.Cmp64(0) == 0 {
+		return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+}
+
+// isSourceBorrow reports whether source is a borrow inserted by insertSubBorrowLines.
+// Those registers are allocated as "b$N" with width 1
+func isSourceBorrow[W word.Word[W]](alloc Allocator[W], source RegisterId) bool {
+	var reg = alloc.Register(source)
+	//
+	return reg.Bitwidth().UnwrapOr(0) == 1 && strings.HasPrefix(reg.Name(), "b$")
 }
