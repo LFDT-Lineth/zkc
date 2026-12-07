@@ -251,11 +251,6 @@ func (p *typeDecomposition[F]) Bounds(_ sc.ModuleId) util.Bounds {
 func (p *typeDecomposition[F]) Validate(schema sc.Schema[F]) {
 }
 
-// RegistersExpanded identifies registers expanded by this assignment.
-func (p *typeDecomposition[F]) RegistersExpanded() []register.Ref {
-	return nil
-}
-
 // RegistersRead returns the set of columns that this assignment depends upon.
 // That can include both input columns, as well as other computed columns.
 func (p *typeDecomposition[F]) RegistersRead() []register.Ref {

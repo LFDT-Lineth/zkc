@@ -106,11 +106,6 @@ func (p *ComputedRegister[F, E]) Validate(schema sc.Schema[F]) {
 
 }
 
-// RegistersExpanded identifies registers expanded by this assignment.
-func (p *ComputedRegister[F, E]) RegistersExpanded() []register.Ref {
-	return nil
-}
-
 // RegistersRead returns the set of columns that this assignment depends upon.
 // That can include both input columns, as well as other computed columns.
 func (p *ComputedRegister[F, E]) RegistersRead() []register.Ref {

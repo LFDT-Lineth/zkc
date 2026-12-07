@@ -225,11 +225,6 @@ func (p *rangeDecomposition[F]) Bounds(_ schema.ModuleId) util.Bounds {
 func (p *rangeDecomposition[F]) Validate(_ schema.Schema[F]) {
 }
 
-// RegistersExpanded implementation for the schema.Assignment interface.
-func (p *rangeDecomposition[F]) RegistersExpanded() []register.Ref {
-	return nil
-}
-
 // RegistersRead implementation for the schema.Assignment interface.  This
 // includes the selectors, which may themselves be computed.
 func (p *rangeDecomposition[F]) RegistersRead() []register.Ref {

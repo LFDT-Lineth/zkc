@@ -66,9 +66,13 @@ func Function[W Word[W]](env Environment[W], f *descriptor.Function[W]) (errs []
 		errs = append(errs, es...)
 		safe = s
 	}
-	// valididate register bitwidths (if it is safe to do so).
+	// validate register bitwidths (if it is safe to do so).
 	if safe {
 		errs = append(errs, validateRegisterBitwidth(f, env)...)
+	}
+	// validate OneLine
+	if err := validateOneLine(f); err != nil {
+		errs = append(errs, err)
 	}
 	//
 	return errs
@@ -110,4 +114,20 @@ func validateReachability[W Word[W]](f *descriptor.Function[W]) ([]error, bool) 
 	}
 	//
 	return nil, true
+}
+
+// validate OneLine by recomputing the one-line status.
+func validateOneLine[W Word[W]](f *descriptor.Function[W]) error {
+	if f.IsOneLine() != descriptor.IsOneLineVector(f.Vectors()) {
+		var err error
+		if f.IsOneLine() {
+			err = fmt.Errorf("function %s should not be one-line", f.Name())
+		} else {
+			err = fmt.Errorf("function %s should be one-line", f.Name())
+		}
+		//
+		return err
+	}
+	//
+	return nil
 }
