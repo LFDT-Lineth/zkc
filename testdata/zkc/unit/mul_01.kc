@@ -1,0 +1,16 @@
+pub input data(key:u8) -> (value:u256)
+
+// prove that x | y == z
+fn main() {
+    var x:u256 = data[0]
+    var y:u256 = data[1]
+    var z:u256 = x * y
+
+    var expected:u256 = data[2]
+
+    if (z != expected) {
+        fail
+    }
+
+    return
+}
