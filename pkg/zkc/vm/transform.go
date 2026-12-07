@@ -287,11 +287,12 @@ func LowerBitwise[W word.Word[W]]() Transform[W] {
 }
 
 // LowerOrXorAnd rewrites bitwise AND/OR/XOR bytecodes into either a static-table
-// lookup (a memory read) or a CALL to a recursive helper function, returning the
-// updated bytecode program (the helper / table modules are appended to it).  An
-// operation whose width is small enough that its 2^(2*width)-row truth table
-// fits within maxStaticHeight is realised as a table read; wider operations are
-// lowered recursively until their leaves are.
+// lookup (a memory read) or a CALL to a helper function, returning the updated
+// bytecode program (the helper / table modules are appended to it).  A single
+// truth table is built, being the widest whose 2^(2*width) rows fit within
+// maxStaticHeight.  An operation which fits that table is realised as a table
+// read; wider operations call a single helper, which destructures its operands
+// into chunks that are each read from the table.
 //
 // NOTE: unlike LowerBitwise, this transform must be applied AFTER register
 // splitting and BEFORE range-constraint generation.

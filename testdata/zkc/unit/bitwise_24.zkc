@@ -1,0 +1,32 @@
+pub input data(address:u3) -> (w:u16)
+
+// Bitwise NOT of a cast operand, where the width of the operation differs from
+// that of the register holding the operand (see #2388).
+fn main() {
+    var x:u8 = data[0] as u8
+    var y:u16 = data[1]
+    var exp_narrow:u8 = data[2] as u8
+    var exp_wide:u16 = data[3]
+
+    // Narrowing: only the low byte of y is complemented (y must fit in u8).
+    var narrow:u8 = ~(y as u8)
+    // Widening: the (zero) high byte of x is complemented as well.
+    var wide:u16 = ~(x as u16)
+
+    if exp_narrow != narrow {
+        fail
+    }
+    if exp_wide != wide {
+        fail
+    }
+    // A widened complement never fits back within the width of its operand,
+    // since its high byte is all ones.  Hence, this must fail when reached.
+    if data[4] != 0 {
+        var truncated:u8 = (~(x as u16)) as u8
+        var exp_truncated:u8 = data[4] as u8
+
+        if exp_truncated != truncated {
+            fail
+        }
+    }
+}
