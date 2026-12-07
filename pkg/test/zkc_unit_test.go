@@ -993,6 +993,11 @@ func Test_ZkcUnit_Bitwise_26(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/bitwise_26", DEFAULT_UNIT_CONFIG)
 }
 
+// This tests NOT on a norrowed u128 to u8 operand
+func Test_ZkcUnit_Bitwise_27(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_27", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Shift Tests
 // ===================================================================

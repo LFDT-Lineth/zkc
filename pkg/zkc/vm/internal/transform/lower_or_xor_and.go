@@ -448,15 +448,12 @@ func (p *bitwiseHelperBuilder[W]) emit(insn Bytecode[W]) {
 	p.code = append(p.code, insn)
 }
 
-// applyChunk emits the code applying every operation to the given chunk (of
-// the given width) of the two operands, returning the results in bitwiseOps
-// order. Single-bit chunks, and all chunks when there is no table, are
-// computed arithmetically; wider chunks use the static table.
+// applyChunk emits the code applying every operation to the given chunk if there are no tables.
 func (p *bitwiseHelperBuilder[W]) applyChunk(helpers *bitwiseHelpers[W], index int, width uint,
 	lhs, rhs bytecode.RegisterId) []bytecode.RegisterId {
 	var res = make([]bytecode.RegisterId, len(bitwiseOps))
 	//
-	if helpers.tableWidth == 0 || width == 1 {
+	if helpers.tableWidth == 0 {
 		for i, op := range bitwiseOps {
 			res[i] = p.combineBit(op, lhs, rhs)
 		}

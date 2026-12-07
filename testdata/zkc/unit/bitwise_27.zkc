@@ -1,0 +1,12 @@
+pub input data(address:u3) -> (w:u128)
+
+fn main() {
+    var x:u8 = data[0] as u8
+    var y:u128 = data[0]
+    // Narrowing: ~0x12 = 0xed
+    var narrow:u8 = ~(y as u8)
+    //
+    if ~x != narrow {
+        fail
+    }
+}
