@@ -67,7 +67,7 @@ func (p *ComputedRegister[F, E]) Bounds(mid sc.ModuleId) util.Bounds {
 }
 
 // Context implementation for schema.Assignment interface
-func (p *ComputedRegister[F, E]) Context() uint {
+func (p *ComputedRegister[F, E]) Context() sc.ModuleId {
 	return p.Module
 }
 

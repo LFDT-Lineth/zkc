@@ -222,7 +222,7 @@ func (p *typeDecomposition[F]) AddSource(source register.Ref) {
 }
 
 // Context implementation for schema.Assignment interface
-func (p *typeDecomposition[F]) Context() uint {
+func (p *typeDecomposition[F]) Context() sc.ModuleId {
 	return p.context
 }
 

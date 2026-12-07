@@ -48,6 +48,14 @@ var (
 	rangeHiId    = register.NewId(2)
 )
 
+// rangeTable locates the static range-check table for a given register width:
+// the id of the module enumerating every value 0 .. 2^n-1, together with the id
+// of its "value" column (the lookup recipient).
+type rangeTable struct {
+	module schema.ModuleId
+	value  register.Id
+}
+
 // rangeModule is the recursive range module "$range_uN" proving that values fit
 // within a width N which is too wide for a static range table.  Each row holds
 // a value along with its low and high halves, and is constrained such that
@@ -241,10 +249,9 @@ type rangeSource struct {
 // rejected.
 //
 // Zero is always included, whether or not a source column holds it.  This is
-// because a recursive range module is padded after it is filled, and the
-// halves of its padding rows (which are zero) are looked up in the range
-// modules of the halves.  Those modules may have been filled already by then
-// and, hence, must hold zero regardless.
+// because a recursive range module is padded when it is filled, and the halves
+// of its padding rows (which are zero) are looked up in the range modules of
+// the halves.  Hence, those modules must hold zero regardless.
 type rangeDecomposition[F field.Element[F]] struct {
 	// target module
 	module uint
@@ -262,7 +269,7 @@ func (p *rangeDecomposition[F]) AddSource(column register.Ref, selector util.Opt
 }
 
 // Context implementation for schema.Assignment interface
-func (p *rangeDecomposition[F]) Context() uint {
+func (p *rangeDecomposition[F]) Context() schema.ModuleId {
 	return p.module
 }
 

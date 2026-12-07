@@ -57,7 +57,7 @@ func (e *PseudoInverse[F]) Bounds(mid schema.ModuleId) util.Bounds {
 }
 
 // Context implementation for schema.Assignment interface
-func (e *PseudoInverse[F]) Context() uint {
+func (e *PseudoInverse[F]) Context() schema.ModuleId {
 	return e.Target.Module()
 }
 

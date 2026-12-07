@@ -141,9 +141,11 @@ func validateModuleReachability[F field.Element[F]](schema sc.Schema[F]) (errs [
 // point "main".  A lookup reaches a module when one of its target vectors sits
 // in that module; it emanates from the modules its source vectors sit in.
 // Likewise, a bus reaches the modules of its receive ports and emanates from
-// those of its send ports (this is how a call into a global function is
-// connected, see emitCallBus).  When the schema has no "main" module there is
-// no entry point, and every module is considered reachable.
+// those of its send ports, whilst a permutation connects the modules on either
+// side in both directions (this is how a call into a global function is
+// connected via its mailbox, see translateMailbox).  When the schema has no
+// "main" module there is no entry point, and every module is considered
+// reachable.
 func UnreachableModules[F field.Element[F]](schema sc.Schema[F]) (unreachable []string) {
 	var (
 		reached  = make([]bool, schema.Modules().Count())

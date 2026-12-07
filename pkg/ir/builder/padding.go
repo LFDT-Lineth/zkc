@@ -20,9 +20,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 )
 
-// Register provides a convenient alias
-type Register[F field.Element[F]] = register.Register[F]
-
 // Pad pads every (non-static) module in the given shard up to its target
 // height, as determined by the padding strategy in the given config.  Static
 // reference tables are left completely untouched, since their (fixed)
@@ -109,8 +106,8 @@ func paddingMapFn[F field.Element[F]](config Config, schema sc.Schema[F], mods [
 // padColumn pads the data array for a given module according to the given
 // padding strategy and given minimum height for that module.  Observe that the
 // minimum cannot be smaller than the length of the data array itself.
-func padColumn[F field.Element[F]](strategy PaddingStrategy, minimum uint, col Register[F], data array.Array[F],
-) array.Array[F] {
+func padColumn[F field.Element[F]](strategy PaddingStrategy, minimum uint, col register.Register[F],
+	data array.Array[F]) array.Array[F] {
 	//
 	var (
 		height = data.Len()

@@ -63,8 +63,8 @@ func (p *constraintTranslator[W, F]) createBusMailbox(id uint, callee *vm.Functi
 		handle  = fmt.Sprintf("%s$global", callee.Name())
 		mailbox mir.Module[F]
 		//
-		inputLines  = toRegisters[W, F](callee.Inputs())
-		outputLines = toRegisters[W, F](callee.Outputs())
+		inputLines  = toComputedRegisters[W, F](callee.Inputs())
+		outputLines = toComputedRegisters[W, F](callee.Outputs())
 		// send lines are disabled in the padding region
 		sendLine = register.NewComputed(tracer.SEND_NAME, 1, field.Zero[F]())
 		// recv lines are disabled in the padding region
@@ -90,15 +90,23 @@ func (p *constraintTranslator[W, F]) createBusMailbox(id uint, callee *vm.Functi
 	mailbox.AddRegisters(sendLine, recvLine, retLine)
 	// Ret line enabled for sending / receiving rows only
 	mailbox.AddConstraints(vanishing.NewConstraint("retsum", id, util.None[int](), retSum.AsLogical()))
+	// Add range constraints for send / receive lines
+	mailbox.AddConstraints(vanishing.NewConstraint("send_u1", id, util.None[int](),
+		smallRangeCheck(send_i, 1).AsLogical()))
+	mailbox.AddConstraints(vanishing.NewConstraint("recv_u1", id, util.None[int](),
+		smallRangeCheck(recv_i, 1).AsLogical()))
 	// Add global bus for send / receive lines
 	mailbox.AddConstraints(bus.NewConstraint[F](handle,
-		[]constraint.Vector{constraint.FilteredVector(id, recvId, dataIds...)},
-		[]constraint.Vector{constraint.FilteredVector(id, sendId, dataIds...)}))
+		[]constraint.Vector{constraint.FilteredVector(id, sendId, dataIds...)},
+		[]constraint.Vector{constraint.FilteredVector(id, recvId, dataIds...)}))
 	//
 	return mailbox
 }
 
-// addLocalSend records a send port for the bus of a given (global) callee.
+// addLocalSendRec records a local send (or receive) vector for the mailbox of a
+// given (global) callee.  The send / recv registers are constants identifying
+// which kind of vector this is: a call site provides (1,0), whilst the callee
+// itself provides (0,1).
 func (p *constraintTranslator[W, F]) addLocalSendRec(from, to schema.ModuleId, selector register.Id, data []register.Id,
 	send, recv register.Id) {
 	//
@@ -159,7 +167,7 @@ func newMailboxPostie[F field.Element[F]](mailboxId sc.ModuleId, width uint, vec
 		sources []register.Ref
 		targets []register.Id
 	)
-	// Initiailise target column cache
+	// Initialise target column cache
 	for i := range width {
 		targets = append(targets, register.NewId(i))
 	}
@@ -175,7 +183,7 @@ func newMailboxPostie[F field.Element[F]](mailboxId sc.ModuleId, width uint, vec
 			sources = append(sources, register.NewRef(ctx, v.Ith(i)))
 		}
 	}
-	// Initiailise target column cache
+	// Done
 	return &mailboxPostie[F]{
 		mailboxId, vectors, sources, targets,
 	}
@@ -187,7 +195,7 @@ func (p *mailboxPostie[F]) Bounds(mid sc.ModuleId) util.Bounds {
 }
 
 // Context implementation for schema.Assignment interface
-func (p *mailboxPostie[F]) Context() uint {
+func (p *mailboxPostie[F]) Context() sc.ModuleId {
 	return p.mailboxId
 }
 
@@ -198,17 +206,17 @@ func (p *mailboxPostie[F]) Compute(tr trace.Shard[F], schema sc.Schema[F],
 		one     = field.One[F]()
 		mailbox = schema.Module(p.mailboxId)
 		// Construct mutable target arrays
-		data = make([]array.MutArray[F], mailbox.Width())
+		data = make([]array.MutArray[F], len(p.targets))
 		// Build finalises a mutable array
 		build = func(_ uint, arr array.MutArray[F]) array.Array[F] {
 			return arr.Build()
 		}
 		// Determine return line offset
-		retLine = mailbox.Width() - 1
+		retLine = uint(len(p.targets) - 1)
 		// Number of rows posted into mailbox
 		nRows uint
 	)
-	// NOTE: don't both initialising return line yet.
+	// NOTE: don't bother initialising return line yet.
 	for i := range retLine {
 		var (
 			rid = register.NewId(i)
@@ -286,11 +294,11 @@ func (p *mailboxPostie[F]) post(source constraint.Vector, scMod schema.Module[F]
 	)
 	//
 	if sel := source.Selector; sel.HasValue() {
-		var selector = sel.Unwrap().Unwrap()
+		var selector = trMod.Column(sel.Unwrap().Unwrap())
 		// Copy selected rows
 		for row := range trMod.Height() {
 			// Check selector
-			if val := trMod.Column(selector).Get(row); val.IsZero() {
+			if val := selector.Get(row); val.IsZero() {
 				continue
 			}
 			// Continue with row

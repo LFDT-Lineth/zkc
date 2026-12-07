@@ -38,12 +38,19 @@ type Assignment[F field.Element[F]] interface {
 	// is also undefined.
 	Bounds(ModuleId) util.Bounds
 	// Context identifies the target module for this assignment.
-	Context() uint
-	// ComputeColumns computes the values of columns defined by this assignment.
-	// In order for this computation to makes sense, all columns on which this
+	Context() ModuleId
+	// Compute computes the values of columns defined by this assignment. In
+	// order for this computation to makes sense, all columns on which this
 	// assignment depends must exist (e.g. are either inputs or have been
 	// computed already).  Computed columns do not exist in the original trace,
-	// but are added during trace expansion to form the final trace.
+	// but are added during trace expansion to form the final trace.  A return
+	// flag is used to signal whether or not padding needs to be recalculated as
+	// a result of this assignment.  There are two cases here: firstly, for
+	// assignments on modules which already have filled columns (e.g. adding a
+	// pseudo-inverse to an existing module), then no padding recalculation is
+	// required; secondly, for modules which are fully (or initially) filled by
+	// this assignment, then padding must be recalculated afterwards based on
+	// the applicable padding strategy.
 	Compute(trace.Shard[F], Schema[F]) ([]array.Array[F], bool, error)
 	// Validate applies a number of internal consistency checks.  Whilst not
 	// strictly necessary, these can highlight otherwise hidden problems as an

@@ -26,14 +26,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
-// rangeTable locates the static range-check table for a given register width:
-// the id of the module enumerating every value 0 .. 2^n-1, together with the id
-// of its "value" column (the lookup recipient).
-type rangeTable struct {
-	module schema.ModuleId
-	value  register.Id
-}
-
 // emitRangeChecks range-proves registers of the given module.
 // Proof for registers of a function which ReduceRangeChecks has
 // determined to be in range by construction are not needed.

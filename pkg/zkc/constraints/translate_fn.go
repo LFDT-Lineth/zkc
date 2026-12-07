@@ -127,7 +127,7 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 	// so they will be range-proved as well.
 	p.emitRangeChecks(mod, ctx, fn.Registers()...)
 	// Emit lookup constraints for any function calls and memory accesses made
-	// by this function (recording send ports for calls into global functions).
+	// by this function (recording send vectors for calls into global functions).
 	p.addLookups(mod, ctx, fn, pcSelectors, ret)
 	// Done
 	return mod

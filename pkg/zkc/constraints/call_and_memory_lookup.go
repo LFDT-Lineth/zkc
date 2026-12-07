@@ -44,8 +44,8 @@ import (
 //
 // Calls into a global function are the exception: they are placed "on the bus"
 // instead, since caller and callee may reside in different shards (see
-// emitCallBus).  Their send ports are accumulated in buses, rather than being
-// emitted here.
+// translateMailbox).  Their send vectors are accumulated for the local bus of
+// the callee's mailbox, rather than being emitted here.
 //
 // The accessing (source) side is gated on two (potentially combined) conditions:
 //

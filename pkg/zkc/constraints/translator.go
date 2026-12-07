@@ -48,10 +48,10 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 	// before any other auxiliary modules are added, since rangeChecks
 	// hard-codes module identifiers.
 	modules = append(modules, translator.rangeChecks.Tables()...)
-	// Emit the bus connecting every global function with its call sites.  This
-	// can only happen now, since a bus spans modules and, hence, requires them
-	// all to have been translated.  Each bus is placed in its callee's module;
-	// as for lookups, placement is cosmetic but must be deterministic.
+	// Construct the mailbox of every global function, which connects its call
+	// sites (and its own receipt) with the global bus.  This can only happen
+	// now, since the local bus of a mailbox spans modules and, hence, requires
+	// them all to have been translated.
 	for i, m := range program.Modules() {
 		if fn, ok := m.(*vm.Function[W]); ok && fn.Kind().IsGlobal() {
 			modules = translator.translateMailbox(modules, schema.ModuleId(i), fn)
@@ -79,11 +79,12 @@ type constraintTranslator[W vm.Word[W], F field.Element[F]] struct {
 	// wide for a static table can be range-proved by a lookup into the matching
 	// $range_un module.
 	rangeChecks *rangeChecks[F]
-	// sendPorts records the send port of every call into a global function,
-	// localBuses records the send port of every call into a global function,
-	// keyed by the callee.  These are accumulated as each caller is translated,
-	// since a bus spans modules and, hence, can only be constructed once every
-	// module has been translated (see emitCallBus).
+	// localBuses records the local send / receive vectors of every global
+	// function, keyed by the callee.  That is, a send vector for every call
+	// into the function, along with a receive vector for the function itself.
+	// These are accumulated as each module is translated, since a local bus
+	// spans modules and, hence, can only be constructed once every module has
+	// been translated (see translateMailbox).
 	localBuses map[schema.ModuleId][]constraint.Vector
 }
 
@@ -93,7 +94,7 @@ func newConstraintTranslator[W vm.Word[W], F field.Element[F]](program vm.Progra
 	var (
 		// Recursive range modules are constructed on demand.
 		rangeModules = newRangeChecks[W, F](program)
-		// Accumulates send / receive ports of for calls involving a global
+		// Accumulates send / receive vectors for calls involving a global
 		// function.
 		localBuses = make(map[schema.ModuleId][]constraint.Vector)
 	)

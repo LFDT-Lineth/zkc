@@ -102,7 +102,7 @@ func ParallelTraceExpansion[F field.Element[F]](config Config, schema sc.Schema[
 		results := array.ParallelMap(batch, func(_ uint, ith sc.Assignment[F]) columnBatch[F] {
 			cols, pad, err := ith.Compute(tr, schema)
 			// Apply additional padding (if requested)
-			if err != nil && pad {
+			if err == nil && pad {
 				padForAssignment(config.Padding, ith, schema, tr, cols)
 			}
 			//
