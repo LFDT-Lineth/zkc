@@ -37,6 +37,8 @@ type Function[W word.Word[W]] struct {
 	effects []ModuleId
 	// Code defines the body of this function.
 	vectors []bytecode.Vector[W]
+	// true if the function has a single line in the trace, and no `Jmp` instructions.
+	oneLine bool
 }
 
 // NewFunction constructs a new function with the given components.
@@ -49,8 +51,10 @@ func NewFunction[W word.Word[W]](name string, registers []Register[W], kind Func
 	// native functions should never be cached.
 	kind = kind.WithCacheable(!kind.IsGlobal() && !kind.IsNative() &&
 		len(effects) == 0 && base.numInputs <= 8)
+	// Compute OneLine property.
+	var oneLine = IsOneLineVector(code)
 	//
-	return &Function[W]{base, kind, effects, code}
+	return &Function[W]{base, kind, effects, code, oneLine}
 }
 
 // Kind returns the execution kind of this function.
@@ -70,13 +74,27 @@ func (p *Function[W]) IsCacheable() bool {
 	return p.kind.cacheable
 }
 
-// IsOneLine determines whether or not this function contains a single "line"
-// (i.e. exactly one bytecode vector).  If so, this implies that every instance
-// of this function occupies exactly one line in the corresponding trace. This
-// is important to distinguish, as certain optimisations can be applied to one
-// line functions (e.g. no PC register is required).
+// IsOneLine indicates whether or not this function occupies exactly one line
+// in the corresponding trace and has no `Jmp` instructions.
+// Certain optimisations can be applied to one line functions (since no PC register is required).
 func (p *Function[W]) IsOneLine() bool {
-	return len(p.vectors) == 1
+	return p.oneLine
+}
+
+// IsOneLineVector determines whether or not this bytecode occupies exactly one line
+// in the corresponding trace, and no `Jmp` (cf. https://github.com/LFDT-Lineth/zkc/issues/2361)
+func IsOneLineVector[W word.Word[W]](vectors []bytecode.Vector[W]) bool {
+	var oneLine = len(vectors) == 1
+	if oneLine {
+		for _, code := range vectors[0].Bytecodes {
+			if _, ok := code.(*bytecode.Jmp[W]); ok {
+				oneLine = false
+				break
+			}
+		}
+	}
+	//
+	return oneLine
 }
 
 // IsNative reports whether this function is backed by a native circuit (i.e.
@@ -200,6 +218,8 @@ func (p *Function[W]) GobDecode(data []byte) error {
 	if err := gobDecoder.Decode(&p.vectors); err != nil {
 		return err
 	}
+	// Compute one-line property
+	p.oneLine = IsOneLineVector(p.vectors)
 	// Reconstruct the module base (which recomputes the input / output counts).
 	p.moduleBase = newModuleBase(name, registers)
 	//
