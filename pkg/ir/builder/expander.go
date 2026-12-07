@@ -14,6 +14,7 @@ package builder
 
 import (
 	sc "github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/iter"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
@@ -43,7 +44,10 @@ func NewExpander[F field.Element[F]](width uint, assignments iter.Iterator[sc.As
 	// Mark every column which is written by an assignment as not yet ready.
 	// All other columns are therefore assumed to be ready.
 	for _, ith := range arr {
-		for _, ref := range ith.RegistersWritten() {
+		var mid = ith.Context()
+		//
+		for _, rid := range ith.RegistersWritten() {
+			ref := register.NewRef(mid, rid)
 			notReady.Insert(ref.Index(width))
 		}
 	}
@@ -93,7 +97,10 @@ func (p *Expander[F]) Next(n uint) []sc.Assignment[F] {
 	p.worklist = p.worklist[:m]
 	// Update notion of which columns are ready
 	for _, ith := range batch {
-		for _, ref := range ith.RegistersWritten() {
+		var mid = ith.Context()
+		//
+		for _, rid := range ith.RegistersWritten() {
+			ref := register.NewRef(mid, rid)
 			p.notReady.Remove(ref.Index(p.width))
 		}
 	}

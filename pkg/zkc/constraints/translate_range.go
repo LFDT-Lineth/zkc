@@ -78,10 +78,6 @@ type rangeChecks[F field.Element[F]] struct {
 	// register can be range-proved by a lookup into the matching $range_un
 	// table.
 	rangeTables map[uint]rangeTable
-	// rangeModules manages the recursive range modules, so each register too
-	// wide for a static table can be range-proved by a lookup into the matching
-	// $range_un module.
-	rangeModules *rangeChecks[F]
 	// splits determines how each width is destructured into two halves.
 	splits map[uint]vm.RangeSplit
 	// base is the identifier of the first recursive range module.
@@ -125,30 +121,28 @@ func (p *rangeChecks[F]) Tables() []mir.Module[F] {
 // rangeModule returns the recursive range module for a given width,
 // constructing it (and, as necessary, those of its halves) on first use.
 func (p *rangeChecks[F]) rangeModule(width uint) *rangeModule[F] {
-	var ranges = p.rangeModules
-	//
-	if m, ok := ranges.widths[width]; ok {
+	if m, ok := p.widths[width]; ok {
 		return m
 	}
 	//
-	split, ok := ranges.splits[width]
+	split, ok := p.splits[width]
 	// Sanity check this width was anticipated by AddRangeChecks.
 	util.Assert(ok, "missing range decomposition for width %d", width)
 	//
 	var (
 		table   *schema.Table[F]
 		padding F
-		id      = ranges.base + uint(len(ranges.modules))
+		id      = p.base + uint(len(p.modules))
 		value   = mirc.Variable[F](rangeValueId, width, 0)
 		lo      = mirc.Variable[F](rangeLoId, split.Lo, 0)
 		hi      = mirc.Variable[F](rangeHiId, split.Hi, 0)
 		shift   = mirc.BigNumber[F](new(big.Int).Lsh(big.NewInt(1), split.Lo))
 		// Computes the rows of this module from the columns looked up in it.
 		decomposition = &rangeDecomposition[F]{
+			module:  id,
 			loWidth: split.Lo,
 			hiWidth: split.Hi,
-			targets: []register.Ref{
-				register.NewRef(id, rangeValueId), register.NewRef(id, rangeLoId), register.NewRef(id, rangeHiId)},
+			targets: []register.Id{rangeValueId, rangeLoId, rangeHiId},
 		}
 		module = &rangeModule[F]{id, nil, decomposition}
 	)
@@ -167,8 +161,8 @@ func (p *rangeChecks[F]) rangeModule(width uint) *rangeModule[F] {
 	module.table = table
 	// Record this module before range-proving its halves, as that may
 	// construct further modules.
-	ranges.modules = append(ranges.modules, module)
-	ranges.widths[width] = module
+	p.modules = append(p.modules, module)
+	p.widths[width] = module
 	// Range-prove the halves.
 	p.addRangeProof(table, id, rangeLoId, split.Lo)
 	p.addRangeProof(table, id, rangeHiId, split.Hi)
@@ -252,12 +246,14 @@ type rangeSource struct {
 // modules of the halves.  Those modules may have been filled already by then
 // and, hence, must hold zero regardless.
 type rangeDecomposition[F field.Element[F]] struct {
+	// target module
+	module uint
 	// Widths of the low and high halves.
 	loWidth, hiWidth uint
 	// Source columns being decomposed.
 	sources []rangeSource
 	// Target registers, being the value followed by its low and high halves.
-	targets []register.Ref
+	targets []register.Id
 }
 
 // AddSource adds a column whose values must be present in the range module.
@@ -265,8 +261,13 @@ func (p *rangeDecomposition[F]) AddSource(column register.Ref, selector util.Opt
 	p.sources = append(p.sources, rangeSource{column, selector})
 }
 
+// Context implementation for schema.Assignment interface
+func (p *rangeDecomposition[F]) Context() uint {
+	return p.module
+}
+
 // Compute implementation for the schema.Assignment interface.
-func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) ([]array.Array[F], error) {
+func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) ([]array.Array[F], bool, error) {
 	var (
 		rows = newRangeRows[F](p.loWidth, p.hiWidth)
 		zero F
@@ -291,8 +292,8 @@ func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) (
 			}
 		}
 	}
-	//
-	return rows.build(), nil
+	// Build column data and request padding
+	return rows.build(), true, nil
 }
 
 // Bounds implementation for the schema.Assignment interface.
@@ -321,7 +322,7 @@ func (p *rangeDecomposition[F]) RegistersRead() []register.Ref {
 }
 
 // RegistersWritten implementation for the schema.Assignment interface.
-func (p *rangeDecomposition[F]) RegistersWritten() []register.Ref {
+func (p *rangeDecomposition[F]) RegistersWritten() []register.Id {
 	return p.targets
 }
 
@@ -337,7 +338,7 @@ func (p *rangeDecomposition[F]) Lisp(sc schema.Schema[F]) sexp.SExp {
 	)
 	//
 	for _, ref := range p.targets {
-		targets.Append(name(ref))
+		targets.Append(name(register.NewRef(p.module, ref)))
 	}
 	//
 	for _, src := range p.sources {

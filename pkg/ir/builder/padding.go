@@ -14,10 +14,14 @@ package builder
 
 import (
 	sc "github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 )
+
+// Register provides a convenient alias
+type Register[F field.Element[F]] = register.Register[F]
 
 // Pad pads every (non-static) module in the given shard up to its target
 // height, as determined by the padding strategy in the given config.  Static
@@ -33,13 +37,16 @@ import (
 func Pad[F field.Element[F]](config Config, schema sc.Schema[F], tr trace.Shard[F],
 ) (trace.Shard[F], []error) {
 	var (
-		mods = tr.Modules().Collect()
-		// Determine the set of minimal trace sizes
-		minimums      = determineMinimumTraceHeight(schema)
+		mods          = tr.Modules().Collect()
+		minimums      = make([]uint, schema.Width())
 		columns, errs = flattenTrace(schema, trace.NewShard(mods))
 		data          []array.Array[F]
 		mapfn         = paddingMapFn(config, schema, mods, minimums)
 	)
+	// Determine the set of minimal trace sizes
+	for i, m := range schema.Modules().Collect() {
+		minimums[i] = determineMinimumTraceHeight(uint(i), m)
+	}
 	//
 	if config.Parallel {
 		data = array.ParallelMap(columns, mapfn)
@@ -50,6 +57,28 @@ func Pad[F field.Element[F]](config Config, schema sc.Schema[F], tr trace.Shard[
 	mods = rebuildModules(mods, columns, data)
 	// Construct new shard
 	return trace.NewShard(mods), errs
+}
+
+// padForAssignment provides padding for assignments which request them.
+func padForAssignment[F field.Element[F]](strategy PaddingStrategy, assignment sc.Assignment[F],
+	schema sc.Schema[F], tr trace.Shard[F], data []array.Array[F]) {
+	//
+	var (
+		trMod   = tr.Module(assignment.Context())
+		scMod   = schema.Module(assignment.Context())
+		minimum = determineMinimumTraceHeight(assignment.Context(), scMod)
+		targets = assignment.RegistersWritten()
+	)
+	// Ensure minimum no smaller than trace height
+	minimum = max(trMod.Height(), minimum)
+	// Ensure minimum no smaller than generated data
+	minimum = max(data[0].Len(), minimum)
+	//
+	for i := range data {
+		var reg = scMod.Register(targets[i])
+		//
+		data[i] = padColumn(strategy, minimum, reg, data[i])
+	}
 }
 
 // paddingMapFn constructs the per-column function used to pad a single column
@@ -73,49 +102,47 @@ func paddingMapFn[F field.Element[F]](config Config, schema sc.Schema[F], mods [
 			return trCol
 		}
 		//
-		var (
-			height = mods[mid].Height()
-			// calculate target height, whilst ensuring minimum enforced.
-			target = config.Padding(max(minimums[mid], height), 1)
-			front  uint
-		)
-		// Only pad when the module falls short of its target.
-		if target > height {
-			front = target - height
-		}
-		//
-		return trCol.Pad(front, scCol.Padding())
+		return padColumn(config.Padding, max(minimums[mid], mods[mid].Height()), scCol, trCol)
 	}
 }
 
-// Determine the minimum trace height for each module in the given schema.  The
-// minimum height is determined by the "shift schedule".  Specifically, if the
-// maximum negative shift is N and the maximum positive shift is M, then we must
-// have N+M+1 minimum rows.  Thus, for a module with no shifted columns, the
-// minimum height is 1.  Whilst for a module with -1 and +2 shifts, the minimum
-// height is 4.
-func determineMinimumTraceHeight[F field.Element[F]](schema sc.Schema[F]) []uint {
+// padColumn pads the data array for a given module according to the given
+// padding strategy and given minimum height for that module.  Observe that the
+// minimum cannot be smaller than the length of the data array itself.
+func padColumn[F field.Element[F]](strategy PaddingStrategy, minimum uint, col Register[F], data array.Array[F],
+) array.Array[F] {
+	//
 	var (
-		minimums = make([]uint, schema.Width())
+		height = data.Len()
+		// calculate target height, whilst ensuring minimum enforced.
+		target = strategy(minimum, 1)
+		front  uint
 	)
-	// Iterate each module
-	for i, m := range schema.Modules().Collect() {
-		var (
-			mid         = uint(i)
-			front, back uint
-		)
-		// Iterate each constraint of each module
-		for c := m.Constraints(); c.HasNext(); {
-			bounds := c.Next().Bounds(mid)
-			//
-			front = max(front, bounds.Start)
-			back = max(back, bounds.End)
-		}
-		// Calculate minimum trace size
-		minimums[i] = front + back + 1
+	// Only pad when the column falls short of its target.
+	if target > height {
+		front = target - height
 	}
 	//
-	return minimums
+	return data.Pad(front, col.Padding())
+}
+
+// determineMinimumTraceHeight determines the minimum trace height for each
+// module in the given schema.  The minimum height is determined by the "shift
+// schedule".  Specifically, if the maximum negative shift is N and the maximum
+// positive shift is M, then we must have N+M+1 minimum rows.  Thus, for a
+// module with no shifted columns, the minimum height is 1.  Whilst for a module
+// with -1 and +2 shifts, the minimum height is 4.
+func determineMinimumTraceHeight[F field.Element[F]](mid uint, module sc.Module[F]) uint {
+	var front, back uint
+	// Iterate each constraint of each module
+	for c := module.Constraints(); c.HasNext(); {
+		bounds := c.Next().Bounds(mid)
+		//
+		front = max(front, bounds.Start)
+		back = max(back, bounds.End)
+	}
+	// Calculate minimum trace size
+	return front + back + 1
 }
 
 // rebuildModules regroups a flat array of (possibly padded) columns -- as

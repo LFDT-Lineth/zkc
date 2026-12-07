@@ -150,17 +150,18 @@ type mailboxPostie[F field.Element[F]] struct {
 	// cache of register being read
 	sources []register.Ref
 	// cache of registers being written
-	targets []register.Ref
+	targets []register.Id
 }
 
 func newMailboxPostie[F field.Element[F]](mailboxId sc.ModuleId, width uint, vectors []constraint.Vector,
 ) *mailboxPostie[F] {
 	var (
-		sources, targets []register.Ref
+		sources []register.Ref
+		targets []register.Id
 	)
 	// Initiailise target column cache
 	for i := range width {
-		targets = append(targets, register.NewRef(mailboxId, register.NewId(i)))
+		targets = append(targets, register.NewId(i))
 	}
 	// Initialise source column cache
 	for _, v := range vectors {
@@ -185,9 +186,14 @@ func (p *mailboxPostie[F]) Bounds(mid sc.ModuleId) util.Bounds {
 	return util.EMPTY_BOUND
 }
 
+// Context implementation for schema.Assignment interface
+func (p *mailboxPostie[F]) Context() uint {
+	return p.mailboxId
+}
+
 // Compute implementation for schema.Assignment interface
 func (p *mailboxPostie[F]) Compute(tr trace.Shard[F], schema sc.Schema[F],
-) ([]array.Array[F], error) {
+) ([]array.Array[F], bool, error) {
 	var (
 		one     = field.One[F]()
 		mailbox = schema.Module(p.mailboxId)
@@ -217,21 +223,13 @@ func (p *mailboxPostie[F]) Compute(tr trace.Shard[F], schema sc.Schema[F],
 	}
 	// Finally, initialise return line with constant.
 	data[retLine] = array.NewConstantArray(nRows, 1, one)
-	// Build all arrays
-	return array.Map(data, build), nil
+	// Build column data and request padding
+	return array.Map(data, build), true, nil
 }
 
 // Validate implementation for schema.Assignment interface
 func (p *mailboxPostie[F]) Validate(schema sc.Schema[F]) {
 
-}
-
-// RegistersExpanded implementation for the schema.Assignment interface.
-func (p *mailboxPostie[F]) RegistersExpanded() []register.Ref {
-	// FIXME: egister expanded is really about a situation when we have a trace which
-	// has rows that, in fact, will be expanded (i.e. one row becomes an entire
-	// frame, etc).  This was necessary for the legacy system.
-	return nil
 }
 
 // RegistersRead implementation for the schema.Assignment interface.  This
@@ -241,7 +239,7 @@ func (p *mailboxPostie[F]) RegistersRead() []register.Ref {
 }
 
 // RegistersWritten implementation for the schema.Assignment interface.
-func (p *mailboxPostie[F]) RegistersWritten() []register.Ref {
+func (p *mailboxPostie[F]) RegistersWritten() []register.Id {
 	return p.targets
 }
 

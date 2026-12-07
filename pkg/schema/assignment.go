@@ -37,12 +37,14 @@ type Assignment[F field.Element[F]] interface {
 	// association, any assignment evaluating this expression on that first row
 	// is also undefined.
 	Bounds(ModuleId) util.Bounds
+	// Context identifies the target module for this assignment.
+	Context() uint
 	// ComputeColumns computes the values of columns defined by this assignment.
 	// In order for this computation to makes sense, all columns on which this
 	// assignment depends must exist (e.g. are either inputs or have been
 	// computed already).  Computed columns do not exist in the original trace,
 	// but are added during trace expansion to form the final trace.
-	Compute(trace.Shard[F], Schema[F]) ([]array.Array[F], error)
+	Compute(trace.Shard[F], Schema[F]) ([]array.Array[F], bool, error)
 	// Validate applies a number of internal consistency checks.  Whilst not
 	// strictly necessary, these can highlight otherwise hidden problems as an
 	// aid to debugging.
@@ -51,7 +53,7 @@ type Assignment[F field.Element[F]] interface {
 	// include both input columns, as well as other computed columns.
 	RegistersRead() []register.Ref
 	// Identifier registers assigned by this assignment.
-	RegistersWritten() []register.Ref
+	RegistersWritten() []register.Id
 	// Lisp converts this schema element into a simple S-Expression, for example
 	// so it can be printed.
 	Lisp(Schema[F]) sexp.SExp

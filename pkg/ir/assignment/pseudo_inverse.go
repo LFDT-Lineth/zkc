@@ -56,8 +56,13 @@ func (e *PseudoInverse[F]) Bounds(mid schema.ModuleId) util.Bounds {
 	return util.EMPTY_BOUND
 }
 
+// Context implementation for schema.Assignment interface
+func (e *PseudoInverse[F]) Context() uint {
+	return e.Target.Module()
+}
+
 // Compute performs the inversion.
-func (e *PseudoInverse[F]) Compute(tr trace.Shard[F], schema schema.Schema[F]) ([]array.Array[F], error) {
+func (e *PseudoInverse[F]) Compute(tr trace.Shard[F], schema schema.Schema[F]) ([]array.Array[F], bool, error) {
 	var (
 		trModule = tr.Module(e.Target.Module())
 		scModule = schema.Module(e.Target.Module())
@@ -66,10 +71,10 @@ func (e *PseudoInverse[F]) Compute(tr trace.Shard[F], schema schema.Schema[F]) (
 	data, err := invert(e.Expr, trModule, scModule)
 	// Sanity check
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Done
-	return []array.Array[F]{data}, err
+	return []array.Array[F]{data}, false, err
 }
 
 // Validate performs some simple checks that the given assignment is
@@ -100,8 +105,8 @@ func (e *PseudoInverse[F]) RegistersRead() []register.Ref {
 }
 
 // RegistersWritten identifies registers assigned by this assignment.
-func (e *PseudoInverse[F]) RegistersWritten() []register.Ref {
-	return []register.Ref{e.Target}
+func (e *PseudoInverse[F]) RegistersWritten() []register.Id {
+	return []register.Id{e.Target.Column()}
 }
 
 // Lisp converts this constraint into an S-Expression.

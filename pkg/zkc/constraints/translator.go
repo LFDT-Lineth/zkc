@@ -44,7 +44,9 @@ func GenerateMirConstraints[W vm.Word[W], F field.Element[F]](program vm.Program
 		modules[i] = translator.translateModule(schema.ModuleId(i), m)
 	}
 	// Include the recursive range modules constructed whilst translating, which
-	// follow on from the modules of the program.
+	// follow on from the modules of the program.  NOTE: this must be done
+	// before any other auxiliary modules are added, since rangeChecks
+	// hard-codes module identifiers.
 	modules = append(modules, translator.rangeChecks.Tables()...)
 	// Emit the bus connecting every global function with its call sites.  This
 	// can only happen now, since a bus spans modules and, hence, requires them
