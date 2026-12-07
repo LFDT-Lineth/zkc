@@ -523,8 +523,7 @@ func Test_ZkcUnit_Basic_123(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_124(t *testing.T) {
-	// See #2342
-	checkZkcUnit(t, "zkc/unit/basic_124", DEFAULT_UNIT_CONFIG.Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic_124", DEFAULT_UNIT_CONFIG)
 }
 
 func Test_ZkcUnit_Basic_125(t *testing.T) {
