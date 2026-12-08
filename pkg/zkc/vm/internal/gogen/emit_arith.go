@@ -67,6 +67,11 @@ func (g *generator[W]) emitArith(c *code, fn *descFunction[W], x *bytecode.Arith
 		if err != nil {
 			return err
 		}
+		// The sign is already inside the operation width when the targets end in
+		// a u1 and no borrow was appended after that width was recorded.
+		if store.total == uint(x.Bitwidth) && storeHasSign(store) && wrap > 0 {
+			wrap--
+		}
 		// Same widening as SUB: the arithmetic width is at least the target width.
 		wrap = max(wrap, store.total)
 
@@ -738,6 +743,17 @@ type storeView struct {
 	single *limb
 	limbs  []limb
 	total  uint // total bit width across all target registers
+}
+
+// storeHasSign reports whether the last target register is a u1 sign bit.
+func storeHasSign(store storeView) bool {
+	if store.single != nil {
+		return store.single.width == 1
+	}
+	if len(store.limbs) == 0 {
+		return false
+	}
+	return store.limbs[len(store.limbs)-1].width == 1
 }
 
 // hasWideLimb reports whether any limb of a multi-register store is itself

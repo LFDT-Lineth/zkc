@@ -468,7 +468,7 @@ func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, lhs_bitwidth
 	case bytecode.OP_SUB:
 		bitwidth = descriptor.CalculateSubBitwidth(sources, constant, env)
 	case bytecode.OP_CSUB:
-		bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, operandWidth, env)
+		bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, operandWidth, env, true)
 		// The last CSUB chunk has no appended borrow, so its targets are no wider
 		// than the operation width. The extra sign bit has no register there, and
 		// the slice width is the target width.
