@@ -14,6 +14,7 @@
 package split
 
 import (
+	"fmt"
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -256,10 +257,13 @@ func (p *mulEmitter[W]) cutRegister(limb RegisterId, limbWidth uint, width uint)
 		return pieces
 	}
 	//
-	var pieces []RegisterId
-	//
-	for _, span := range cutSpans([]uint{limbWidth}, width) {
-		pieces = append(pieces, p.alloc.Allocate("s", util.Some(span.width)))
+	var (
+		pieces []RegisterId
+		name   = p.alloc.Register(limb).Name()
+	)
+	// Name each piece as a limb of the register it is cut from.
+	for i, span := range cutSpans([]uint{limbWidth}, width) {
+		pieces = append(pieces, p.alloc.Allocate(fmt.Sprintf("%s'%d", name, i), util.Some(span.width)))
 	}
 	//
 	p.insns = append(p.insns, bytecode.AddVec[W](pieces, []RegisterId{limb}, util.Cast[uint16](limbWidth)))
@@ -423,7 +427,7 @@ func (p *mulEmitter[W]) multiply(step mulStep, acc mulValue, factors []mulOperan
 			sum.Add(&sum, maxima[n])
 			n++
 		}
-		//
+		// TODO: avoid allocating the zero register here.
 		p.insns = append(p.insns, bytecode.NewMulAdd([]RegisterId{p.alloc.ZeroRegister()}, overflow[:n]))
 		overflow, maxima = overflow[n:], maxima[n:]
 	}
