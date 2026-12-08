@@ -386,7 +386,7 @@ func encodeArith_vec[W word.Word[W]](aop bytecode.Operation, targets []RegisterI
 		// determine total bitwidth of lhs
 		lhs_bitwidth = descriptor.BitwidthOf(env.RegisterMap(), targets...).Unwrap()
 		// determine bitwidth required for rhs
-		rhs_bitwidth = calculateArithBitwidth(aop, sources, constant, operandWidth, env.RegisterMap())
+		rhs_bitwidth = calculateArithBitwidth(aop, lhs_bitwidth, sources, constant, operandWidth, env.RegisterMap())
 		// determine overall bitwidth
 		bitwidth = max(lhs_bitwidth, rhs_bitwidth)
 	)
@@ -457,7 +457,7 @@ func DecodeArith_nm[W word.Word[W]](pc uint32, codes []uint32, pool []W) (
 	return targets, sources, constant, bw, n
 }
 
-func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, sources []RegisterId, constant W,
+func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, lhs_bitwidth uint, sources []RegisterId, constant W,
 	operandWidth uint16, env descriptor.RegisterMap[W]) uint {
 	//
 	var bitwidth util.Option[uint]
@@ -469,6 +469,12 @@ func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, sources []Re
 		bitwidth = descriptor.CalculateSubBitwidth(sources, constant, env)
 	case bytecode.OP_CSUB:
 		bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, operandWidth, env)
+		// The last CSUB chunk has no appended borrow, so its targets are no wider
+		// than the operation width. The extra sign bit has no register there, and
+		// the slice width is the target width.
+		if aop == bytecode.OP_CSUB && lhs_bitwidth <= uint(operandWidth) {
+			bitwidth = util.Some(lhs_bitwidth)
+		}
 	case bytecode.OP_MUL:
 		bitwidth = descriptor.CalculateMulBitwidth(sources, constant, env)
 	default:
