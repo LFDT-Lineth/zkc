@@ -15,143 +15,87 @@ package split
 
 import (
 	"math/big"
-	"math/bits"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
-	"github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // Multiplication splits a multiplication instruction "target = k · s0 · … · sn"
-// into a sequence of narrow multiply/add instructions which are field-agnostic
-// (every register is at most RegisterWidth bits) and bandwidth-safe (every
-// emitted multiply and addition fits within the field bandwidth on its own).
-// It does NOT rely on any downstream constraint-level splitting.
+// into sum-of-products instructions (see bytecode.MulAdd), each of which fits
+// within the bandwidth on its own.
 //
-// The approach is schoolbook long multiplication over g-bit "sub-limbs", with
-// the granularity g chosen by mulGranularity such that everything below
-// provably fits the field bandwidth.  Operands are cut on a g-grid from bit
-// zero (see decomposeToSubLimbs); each partial product aᵢ·bⱼ is then at most
-// 2·g bits — a low and a high half landing in adjacent weight columns — and
-// each column is summed by a single add whose carry feeds the column above.
-// For two 2-sub-limb operands:
+// The approach is schoolbook long multiplication.  Each operand is cut into
+// "pieces" and the target into "cells" (see planMultiplication for how their
+// widths are chosen).  A partial product aᵢ·bⱼ of two pieces sits at the bit
+// offset given by the sum of their offsets, and is placed in the cell which
+// contains that offset.  Each cell is then one instruction which sums its
+// partial products along with the carry from the cell below, and writes its
+// own bits and a carry into the cell above.  For two 16-bit registers cut into
+// 8-bit pieces, with cells of 16 bits:
 //
 //	                        a₁     a₀
 //	             ×          b₁     b₀
 //	             ─────────────────────
-//	                     a₀b₀ʰ  a₀b₀ˡ      one narrow mul per pair;
-//	              a₁b₀ʰ  a₁b₀ˡ             ˡ/ʰ = low/high g bits, at
-//	              a₀b₁ʰ  a₀b₁ˡ             column weight i+j / i+j+1
-//	       a₁b₁ʰ  a₁b₁ˡ
-//	             ─────────────────────
-//	out₃ ⟵c₂⟵ out₂ ⟵c₁⟵ out₁    out₀       one add per column, carries
-//	                                       threaded into the next column
+//	                      a₀b₀
+//	               a₁b₀
+//	               a₀b₁
+//	        a₁b₁
+//	      ───────┬─────────────┬──────
+//	      cell 1 │   cell 0    │
 //
-// The constant k is cut into g-bit chunks and folded in the same way by an
-// initial scalar pass, and an n-ary product is a left-fold of binary steps —
-// each fold keeps the full product width, since the multiply is
-// overflow-checked rather than truncating.
+//	muladd c::cell₀ = a₀b₀ + 2⁸·a₁b₀ + 2⁸·a₀b₁
+//	muladd    cell₁ = a₁b₁ + c
 //
-// The FINAL fold is fused with the assignment to the target.  Instead of
-// producing the product on its own g-grid and then reshaping it —
+// A cell covering a whole target register is written into that register
+// directly; otherwise the cells of a register are concatenated.  The topmost
+// cell has no carry, and partial products beyond the target are summed into
+// instructions with a zero-width target.  Both reject a product which does not
+// fit the target: exactly the overflow check the unsplit multiply performs.
 //
-//	naive:  accumulate columns → clamp each column to the target width
-//	        → re-cut at the target-limb boundaries → concatenate
-//	        (a mov chain per column)
-//
-// — its columns are laid straight onto the target grid (see targetLayout):
-// each column add writes output pieces already clamped and already cut at the
-// limb boundaries, and a column which is already identical to its output is
-// passed through without emitting anything.  For u16 × u16 → u32 with g = 15:
-//
-//	  col 2       col 1            col 0
-//	|── 2 ──|─────── 15 ──────|─────── 15 ───────|  product columns
-//	   m₂       p₁       p₀      (pass-through)     add c::p₁::p₀ = …
-//	|── 2 ──|── 14 ───|─ 1 ──|─────── 15 ───────|   add m₂ = …
-//	└────── hi ───────┘└────────── lo ──────────┘   one cat per limb
-//
-// Product bits at or beyond the target width fall into zero-width columns,
-// whose adds are satisfiable only by zero: exactly the overflow check the
-// unsplit multiply performs (a product that does not fit the target makes the
-// constraints unsatisfiable / aborts execution).
+// The constant k is either folded into every partial product as a coefficient,
+// or multiplied into the first operand beforehand (whichever needs fewer
+// registers).  A product of more than two operands is a left fold: each
+// intermediate product is computed in full, and its cells are the pieces used
+// by the next step.
 func Multiplication[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *bytecode.Arith[W],
 ) []Bytecode[W] {
 	var (
-		insns       []Bytecode[W]
 		targetLimbs = applyLimbsMapReversed(mapping, insn.Target...)
 		sourceLimbs = applyLimbsMapReversed(mapping, insn.Source...)
-		operands    [][]RegisterId
 	)
 	//
-	if len(insn.Source) == 0 {
-		// Degenerate case: a product with no source registers is simply its
-		// constant.  Codegen does not normally emit this, but handle it anyway.
+	if len(insn.Source) == 0 || insn.Constant.Cmp64(0) == 0 {
+		// A product with no source registers is simply its constant, as is a
+		// product whose constant is zero.
 		return loadConstant(alloc, targetLimbs, insn.Constant)
 	} else if len(targetLimbs) == len(insn.Target) && len(sourceLimbs) == len(insn.Source) &&
 		multiplicationFitsBandwidth(alloc, sourceLimbs, insn.Constant, mapping.BandWidth()) {
 		// Preserve a multiplication which needs no register splitting and whose
-		// largest possible result fits within the machine bandwidth.  Besides
-		// avoiding needless temporaries, this retains the original instruction's
-		// dynamic target-overflow check.
+		// largest possible result fits within the machine bandwidth.
 		return []Bytecode[W]{bytecode.MulVecConst(targetLimbs, sourceLimbs, insn.Constant, insn.Bitwidth)}
 	}
-	// Choose the multiply granularity for the full product width (the sum of
-	// the operand widths plus the constant's width bounds the product).
-	g := mulGranularity(mapping.RegisterWidth(), mapping.BandWidth(),
-		groupWidth(alloc, sourceLimbs)+uint(insn.Constant.BigInt().BitLen()))
-	// Decompose each source operand into g-wide sub-limbs (least-significant
-	// first).
-	for _, s := range insn.Source {
-		subs, code := decomposeToSubLimbs(alloc, g, mapping.LimbIds(s))
-		operands = append(operands, subs)
-		insns = append(insns, code...)
-	}
-	// Fold the operands (and constant) left-to-right into a running product.
-	// Intermediate folds accumulate onto the running product's own g-grid; the
-	// last fold accumulates straight onto the target grid (the fusion pictured
-	// above), after which only concatenations remain.
+	//
 	var (
-		acc    = operands[0]
-		width  = groupWidth(alloc, acc)
-		final  = targetLayout(g, registerWidths(alloc, targetLimbs))
-		folds  = len(operands) - 1
-		scalar = insn.Constant.Cmp64(1) != 0
+		sources = make([][]RegisterId, len(insn.Source))
+		shape   = mulShape{
+			bandwidth:     mapping.BandWidth(),
+			registerWidth: mapping.RegisterWidth(),
+			staticWidth:   mapping.StaticWidth(),
+			constant:      insn.Constant.BigInt(),
+			target:        registerWidths(alloc, targetLimbs),
+		}
 	)
 	//
-	if scalar {
-		// Fold in the constant via an initial scalar pass (k == 1 is the
-		// identity and needs no pass).
-		width += uint(insn.Constant.BigInt().BitLen())
-		layout := final
-		//
-		if folds > 0 {
-			layout = foldLayout(width, g)
-		}
-		//
-		outs, code := scalarStep(alloc, g, acc, insn.Constant, layout)
-		acc, insns = outs, append(insns, code...)
-	} else if folds == 0 {
-		// A single operand times one: nothing to fold, so re-chunk the
-		// decomposed operand onto the target grid directly.
-		outs, code := accumulate(alloc, g, final, singletonColumns(acc))
-		acc, insns = outs, append(insns, code...)
+	for i, s := range insn.Source {
+		sources[i] = mapping.LimbIds(s)
+		shape.operands = append(shape.operands, registerWidths(alloc, sources[i]))
 	}
-	// Fold in each remaining operand.
-	for i, b := range operands[1:] {
-		width += groupWidth(alloc, b)
-		layout := final
-		//
-		if i+1 < folds {
-			layout = foldLayout(width, g)
-		}
-		//
-		outs, code := binaryStep(alloc, g, acc, b, layout)
-		acc, insns = outs, append(insns, code...)
-	}
-	// Concatenate the target-grid pieces into the target limbs.
-	return append(insns, reassembleToTarget(alloc, acc, targetLimbs)...)
+	//
+	emitter := mulEmitter[W]{alloc: alloc, shape: shape, cuts: make(map[mulCut][]RegisterId),
+		direct: make(map[RegisterId]bool)}
+	//
+	return emitter.emit(planMultiplication(shape), sources, targetLimbs)
 }
 
 // multiplicationFitsBandwidth determines whether the largest value this
@@ -160,10 +104,7 @@ func Multiplication[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], ins
 func multiplicationFitsBandwidth[W word.Word[W]](alloc Allocator[W], sources []RegisterId, constant W,
 	bandwidth uint,
 ) bool {
-	var (
-		maximum = new(big.Int).Set(constant.BigInt())
-		one     = big.NewInt(1)
-	)
+	var maximum = new(big.Int).Set(constant.BigInt())
 	//
 	for _, source := range sources {
 		width := alloc.Register(source).Bitwidth()
@@ -172,10 +113,8 @@ func multiplicationFitsBandwidth[W word.Word[W]](alloc Allocator[W], sources []R
 		if width.IsEmpty() {
 			return false
 		}
-		// Determine the largest value representable by this source register.
-		factor := new(big.Int).Lsh(big.NewInt(1), width.Unwrap())
-		factor.Sub(factor, one)
-		maximum.Mul(maximum, factor)
+		//
+		maximum.Mul(maximum, maxValue(width.Unwrap()))
 		// Stop as soon as the result is already too wide.
 		if uint(maximum.BitLen()) > bandwidth {
 			return false
@@ -185,456 +124,7 @@ func multiplicationFitsBandwidth[W word.Word[W]](alloc Allocator[W], sources []R
 	return true
 }
 
-// mulGranularity determines the sub-limb width g used for multiplication.  It
-// is the largest g <= min(RegisterWidth, BandWidth/2) — so a partial product of
-// two g-bit sub-limbs fits within BandWidth — for which the column
-// accumulation provably cannot wrap the field modulus.  A product of the given
-// full width has at most T = 2·ceil(productWidth/g) partial-product sub-limbs
-// in any accumulation column (one low and one high piece per contributing
-// partial product); with the threaded carry, every column sum stays below
-// (T+1)·2^g by induction (a carry is at most the previous sum shifted down by
-// g, i.e. at most T).  Requiring g + bitlen(T+1) <= BandWidth therefore keeps
-// every column addition faithful over the integers.
-//
-// When no g satisfies that bound (only tiny testing fields), fall back to the
-// legacy rule — the largest divisor of RegisterWidth with 2·g <= BandWidth —
-// preserving the previous behaviour rather than rejecting the program.
-//
-// Both variable operands and the constant are decomposed into g-bit sub-limbs
-// (see binaryStep / scalarStep), so every partial product is at most 2·g bits
-// regardless of the constant's magnitude.  Since g need not divide the
-// register width, sub-limbs are cut on a grid which may cross limb boundaries
-// (see decomposeToSubLimbs / targetLayout).
-func mulGranularity(regWidth, bandWidth, productWidth uint) uint {
-	//
-	for g := min(regWidth, bandWidth/2); g >= 1; g-- {
-		var terms = 2*ceilDiv(productWidth, g) + 1
-		// Either the column accumulation fits the bandwidth, or we have reached
-		// the legacy (divisor-rule) granularity.
-		if g+uint(bits.Len(terms)) <= bandWidth || regWidth%g == 0 {
-			return g
-		}
-	}
-	//
-	panic("cannot find multiply granularity fitting field bandwidth")
-}
-
-func registerWidths[W word.Word[W]](alloc Allocator[W], regs []RegisterId) []uint {
-	var widths = make([]uint, len(regs))
-	//
-	for i, reg := range regs {
-		widths[i] = alloc.Register(reg).Bitwidth().Unwrap()
-	}
-	//
-	return widths
-}
-
-// decomposeToSubLimbs re-expresses an operand's (little-endian) limbs as
-// g-wide sub-limbs cut on a grid starting at bit zero of the operand.  Since g
-// need not divide the limb widths, a sub-limb may span a limb boundary, so the
-// limbs are cut at both sets of boundaries and the pieces of each grid cell
-// then joined; e.g. for two u16 limbs with g = 15:
-//
-//	limbs:   |─────── 16 ──────|─────── 16 ───────|      RegisterWidth limbs
-//	g-grid:  |────── 15 ──────|─────── 15 ──────|─2─|    wanted sub-limbs
-//	pieces:  |────── 15 ──────|─1─|──── 14 ─────|─2─|    cut at both
-//
-// Each limb crossed by a grid boundary is destructured once (a vectored add),
-// each grid cell spanning several pieces is joined once (a concatenation), and
-// a limb or piece already spanning a whole cell is used directly.
-func decomposeToSubLimbs[W word.Word[W]](alloc Allocator[W], g uint, limbs []RegisterId,
-) ([]RegisterId, []Bytecode[W]) {
-	//
-	var (
-		widths        = gridWidths(groupWidth(alloc, limbs), g)
-		pieces, insns = splitAtBoundaries(alloc, "s", limbs, widths)
-		subs          []RegisterId
-	)
-	//
-	for _, width := range widths {
-		var cell []RegisterId
-		//
-		cell, pieces = takePieces(alloc, pieces, width)
-		//
-		if len(cell) == 1 {
-			subs = append(subs, cell[0])
-		} else {
-			var sub = alloc.Allocate("s", util.Some(width))
-			//
-			insns = append(insns, bytecode.AssignV[W]([]RegisterId{sub}, util.Cast[uint16](width), cell...))
-			subs = append(subs, sub)
-		}
-	}
-	//
-	return subs, insns
-}
-
-// splitAtBoundaries destructures a little-endian register group such that
-// every boundary of the given widths (cumulative bit offsets within the group)
-// coincides with a register boundary, returning the resulting little-endian
-// piece sequence.  A register which no boundary crosses is passed through
-// untouched; every other register is destructured at the boundaries crossing
-// it (one vectored add each).  Zero-width registers carry no bits and are
-// dropped.
-func splitAtBoundaries[W word.Word[W]](alloc Allocator[W], prefix string, group []RegisterId, widths []uint,
-) ([]RegisterId, []Bytecode[W]) {
-	//
-	var (
-		pieces []RegisterId
-		insns  []Bytecode[W]
-		cuts   []uint
-		offset uint
-	)
-	//
-	for _, width := range widths {
-		offset += width
-		cuts = append(cuts, offset)
-	}
-	//
-	offset = 0
-	//
-	for _, reg := range group {
-		var (
-			width       = alloc.Register(reg).Bitwidth().Unwrap()
-			lo          = offset
-			pieceWidths []uint
-		)
-		// Determine the boundaries falling strictly inside this register.
-		for _, cut := range cuts {
-			if cut > lo && cut < offset+width {
-				pieceWidths = append(pieceWidths, cut-lo)
-				lo = cut
-			}
-		}
-		//
-		switch {
-		case width == 0:
-			// contributes no bits
-		case len(pieceWidths) == 0:
-			pieces = append(pieces, reg)
-		default:
-			pieceWidths = append(pieceWidths, offset+width-lo)
-			//
-			var ps = make([]RegisterId, len(pieceWidths))
-			//
-			for i, w := range pieceWidths {
-				ps[i] = alloc.Allocate(prefix, util.Some(w))
-			}
-			//
-			insns = append(insns, bytecode.AddVec[W](ps, []RegisterId{reg}, util.Cast[uint16](width)))
-			pieces = append(pieces, ps...)
-		}
-		//
-		offset += width
-	}
-	//
-	return pieces, insns
-}
-
-// takePieces consumes leading pieces totalling exactly width bits, returning
-// them along with the remaining pieces.  The pieces were cut at the consumer's
-// boundaries (see splitAtBoundaries), so the total always lands exactly.
-func takePieces[W word.Word[W]](alloc Allocator[W], pieces []RegisterId, width uint,
-) (cell, rest []RegisterId) {
-	var total uint
-	//
-	for total < width {
-		total += alloc.Register(pieces[0]).Bitwidth().Unwrap()
-		cell, pieces = append(cell, pieces[0]), pieces[1:]
-	}
-	//
-	util.Assert(total == width, "piece boundary mismatch")
-	//
-	return cell, pieces
-}
-
-// gridWidths returns the widths of the ceil(total/g) grid cells spanning total
-// bits: each cell is g bits except the most-significant, which holds the
-// remainder.
-func gridWidths(total, g uint) []uint {
-	var widths []uint
-	//
-	for off := uint(0); off < total; off += g {
-		widths = append(widths, min(g, total-off))
-	}
-	//
-	return widths
-}
-
-// scalarStep multiplies the sub-limb accumulator a by the constant k.  The
-// constant is decomposed into g-wide sub-limbs kⱼ (exactly as the variable
-// operands are), and every partial product aᵢ·kⱼ is materialised and bucketed
-// against its column weight (i+j) — the same shape as binaryStep, but with a
-// constant rather than a variable second operand.  Because each aᵢ·kⱼ multiplies
-// two g-bit values it is at most 2·g bits, so however wide k is the multiply
-// still fits the field bandwidth (see mulGranularity).  Zero sub-limbs of k are
-// skipped: they contribute nothing to any column.
-func scalarStep[W word.Word[W]](alloc Allocator[W], g uint, a []RegisterId, k W, layout [][]uint,
-) ([]RegisterId, []Bytecode[W]) {
-	//
-	var (
-		kSubs    = descriptor.SplitConstant(k, g)
-		partials = map[uint][]RegisterId{}
-		insns    []Bytecode[W]
-	)
-	//
-	for i, ai := range a {
-		var wa = alloc.Register(ai).Bitwidth().Unwrap()
-		//
-		for j, kj := range kSubs {
-			if kj.Cmp64(0) == 0 {
-				continue
-			}
-			//
-			var wb = uint(kj.BigInt().BitLen())
-			//
-			var pp = allocSubLimbs(alloc, "pp", g, wa+wb)
-			//
-			insns = append(insns, bytecode.MulVecConst(pp, []RegisterId{ai}, kj, util.Cast[uint16](wa+wb)))
-			bucket(partials, uint(i+j), pp)
-		}
-	}
-	//
-	outs, code := accumulate(alloc, g, layout, partials)
-	//
-	return outs, append(insns, code...)
-}
-
-// binaryStep multiplies two sub-limb operands together, materialising every
-// partial product aᵢ·bⱼ into fresh sub-limbs, bucketing them by column weight
-// and accumulating the columns onto the given layout.
-func binaryStep[W word.Word[W]](alloc Allocator[W], g uint, a, b []RegisterId, layout [][]uint,
-) ([]RegisterId, []Bytecode[W]) {
-	//
-	var (
-		one      W
-		partials = map[uint][]RegisterId{}
-		insns    []Bytecode[W]
-	)
-	//
-	one = one.SetUint64(1)
-	//
-	for i, ai := range a {
-		var wa = alloc.Register(ai).Bitwidth().Unwrap()
-		//
-		for j, bj := range b {
-			var (
-				wb = alloc.Register(bj).Bitwidth().Unwrap()
-				pp = allocSubLimbs(alloc, "pp", g, wa+wb)
-			)
-			//
-			insns = append(insns, bytecode.MulVecConst(pp, []RegisterId{ai, bj}, one, util.Cast[uint16](wa+wb)))
-			bucket(partials, uint(i+j), pp)
-		}
-	}
-	//
-	outs, code := accumulate(alloc, g, layout, partials)
-	//
-	return outs, append(insns, code...)
-}
-
-// A column layout gives, for each accumulation column, the widths of its
-// output pieces (little-endian, summing to the column's width).  Columns
-// beyond the layout are zero-width: their contents are forced to zero.
-
-// foldLayout is the layout of an intermediate fold holding a value of the
-// given total width: one whole output per column — g bits each, with the
-// most-significant column holding the remainder.
-func foldLayout(total, g uint) [][]uint {
-	var layout [][]uint
-	//
-	for _, width := range gridWidths(total, g) {
-		layout = append(layout, []uint{width})
-	}
-	//
-	return layout
-}
-
-// targetLayout is the layout of the final fold, which lays the product
-// straight onto the target: the target's bits are cut first on the g-grid and
-// then at the limb boundaries, so every output piece falls entirely within one
-// target limb and the limbs are reassembled by concatenation alone:
-//
-//	g-grid:  |───── col 0 ─────|───── col 1 ─────|─ col 2 ─|
-//	limbs:   |────── limb 0 ──────|─────── limb 1 ─────────|
-//	pieces:  |─────── p₀ ──────|p₁|────── p₂ ─────|── p₃ ──|
-//
-//	⟹  layout [[p₀] [p₁ p₂] [p₃]]
-//
-// Product bits at or beyond the target width fall into columns outside this
-// layout — zero-width, forcing them to zero: the overflow check.
-func targetLayout(g uint, limbWidths []uint) [][]uint {
-	var (
-		layout [][]uint
-		cuts   []uint
-		total  uint
-	)
-	// Determine the cumulative limb boundaries.
-	for _, width := range limbWidths {
-		total += width
-		cuts = append(cuts, total)
-	}
-	// Cut each grid cell at the limb boundaries falling strictly inside it.
-	for lo := uint(0); lo < total; lo += g {
-		var (
-			pieces []uint
-			hi     = min(lo+g, total)
-			at     = lo
-		)
-		//
-		for _, cut := range cuts {
-			if cut > at && cut < hi {
-				pieces = append(pieces, cut-at)
-				at = cut
-			}
-		}
-		//
-		layout = append(layout, append(pieces, hi-at))
-	}
-	//
-	return layout
-}
-
-// bucket records each sub-limb of a partial product against its column weight.
-// A product whose least-significant sub-limb sits at column base has its tth
-// sub-limb at column base+t.
-func bucket(partials map[uint][]RegisterId, base uint, pp []RegisterId) {
-	for t, pl := range pp {
-		var w = base + uint(t)
-		//
-		partials[w] = append(partials[w], pl)
-	}
-}
-
-// accumulate sums each column's bucketed sub-limbs — plus the carry from the
-// column below — into that column's output pieces, one vectored add per
-// column:
-//
-//	add  carry :: pieceₙ ‥ piece₀  =  partials[c]… (+ previous carry)
-//
-// A carry holds the bits of the column sum above 2^g and so has weight c+1: it
-// is spliced into the next column's sources.  Two rules apply:
-//
-//   - Pass-through: a column holding a single partial of exactly its single
-//     piece already IS its output — no instruction is emitted.
-//
-//   - Only a full g-bit column carries.  A clamped column (width < g — cut
-//     short by the target width or by the value's own tail) gets no carry: for
-//     any in-range value its sum provably fits the clamped width (the columns
-//     reconstruct the value, so a sum reaching the clamped-off bits would
-//     exceed the value's bound).  Its add therefore rejects exactly the
-//     out-of-range products — the overflow check — and never a valid one.
-//     This also keeps every carry small (rhs − g bits) whatever the layout.
-func accumulate[W word.Word[W]](alloc Allocator[W], g uint, layout [][]uint, partials map[uint][]RegisterId,
-) ([]RegisterId, []Bytecode[W]) {
-	//
-	var (
-		zero    W
-		numCols = uint(len(layout))
-		carry   = util.None[RegisterId]()
-		outs    []RegisterId
-		insns   []Bytecode[W]
-	)
-	// Ensure every bucketed sub-limb has a home (columns beyond the layout are
-	// zero-width, forcing their contents to zero).
-	for c := range partials {
-		numCols = max(numCols, c+1)
-	}
-	//
-	for c := range numCols {
-		var (
-			pieces  = []uint{0}
-			sources = partials[c]
-		)
-		//
-		if c < uint(len(layout)) {
-			pieces = layout[c]
-		}
-		//
-		width := math.Sum(pieces...)
-		// Splice in the carry from the previous column.
-		if carry.HasValue() {
-			sources = append(sources, carry.Unwrap())
-			carry = util.None[RegisterId]()
-		}
-		// Pass through a column which is already exactly its output.
-		if len(pieces) == 1 && len(sources) == 1 &&
-			alloc.Register(sources[0]).Bitwidth().Unwrap() == width {
-			outs = append(outs, sources[0])
-			continue
-		}
-		// Allocate the column's output pieces (little-endian).
-		var targets = make([]RegisterId, len(pieces))
-		//
-		for i, w := range pieces {
-			targets[i] = alloc.Allocate("m", util.Some(w))
-		}
-		//
-		outs = append(outs, targets...)
-		// Add a carry when a full g-bit column's sum can overflow its output
-		// (clamped columns must not overflow, and the final column has nowhere
-		// to carry to).
-		rhs := descriptor.CalculateAddBitwidth(sources, zero, alloc).Unwrap()
-		//
-		if width == g && rhs > width && c+1 < numCols {
-			var cr = alloc.Allocate("c", util.Some(rhs-width))
-			//
-			targets = append(targets, cr)
-			carry = util.Some(cr)
-		}
-		//
-		insns = append(insns, bytecode.AddVecConst(targets, sources, zero, util.Cast[uint16](width)))
-	}
-	//
-	return outs, insns
-}
-
-// singletonColumns places each sub-limb of a value into its own column (the tth
-// sub-limb at column t).  This re-chunks a fully-computed value for a final
-// column-wise assignment.
-func singletonColumns(subs []RegisterId) map[uint][]RegisterId {
-	var partials = map[uint][]RegisterId{}
-	//
-	for i, s := range subs {
-		partials[uint(i)] = []RegisterId{s}
-	}
-	//
-	return partials
-}
-
-// reassembleToTarget joins the column output pieces into the target's
-// RegisterWidth limbs, emitting one concatenation per target limb.  The final
-// accumulation cut its outputs at the target-limb boundaries (see
-// targetLayout), so every target limb is a whole number of consecutive pieces
-// and splitAtBoundaries merely partitions them — emitting nothing.  The higher
-// (zero-width) overflow columns carry no bits and are dropped.
-func reassembleToTarget[W word.Word[W]](alloc Allocator[W], outs, targetLimbs []RegisterId,
-) []Bytecode[W] {
-	//
-	var (
-		zero          W
-		widths        = registerWidths(alloc, targetLimbs)
-		pieces, insns = splitAtBoundaries(alloc, "r", outs, widths)
-	)
-	//
-	for i, tl := range targetLimbs {
-		var cell []RegisterId
-		//
-		bw := widths[i]
-		cell, pieces = takePieces(alloc, pieces, bw)
-		//
-		if len(cell) == 0 {
-			insns = append(insns, bytecode.LoadConst(tl, zero, util.Cast[uint16](bw)))
-		} else {
-			insns = append(insns, bytecode.AssignV[W]([]RegisterId{tl}, util.Cast[uint16](bw), cell...))
-		}
-	}
-	//
-	return insns
-}
-
-// loadConstant assigns a constant across the target limbs (used only for the
-// degenerate no-source product).
+// loadConstant assigns a constant across the target limbs.
 func loadConstant[W word.Word[W]](alloc Allocator[W], targetLimbs []RegisterId, k W) []Bytecode[W] {
 	var (
 		insns []Bytecode[W]
@@ -655,30 +145,306 @@ func loadConstant[W word.Word[W]](alloc Allocator[W], targetLimbs []RegisterId, 
 	return insns
 }
 
-// allocSubLimbs allocates ceil(width/g) fresh registers spanning width bits,
-// each of width g except the most-significant which holds the remainder.
-func allocSubLimbs[W word.Word[W]](alloc Allocator[W], prefix string, g, width uint) []RegisterId {
-	var out []RegisterId
+func registerWidths[W word.Word[W]](alloc Allocator[W], regs []RegisterId) []uint {
+	var widths = make([]uint, len(regs))
 	//
-	for off := uint(0); off < width; off += g {
-		out = append(out, alloc.Allocate(prefix, util.Some(min(g, width-off))))
+	for i, reg := range regs {
+		widths[i] = alloc.Register(reg).Bitwidth().Unwrap()
 	}
 	//
-	return out
+	return widths
 }
 
-// groupWidth returns the total bit-width of a limb group.
-func groupWidth[W word.Word[W]](alloc Allocator[W], limbs []RegisterId) uint {
-	var w uint
+// ============================================================================
+// Emission
+// ============================================================================
+
+// mulValue is a value held across a sequence of registers, each occupying a
+// given span of its bits.
+type mulValue struct {
+	regs  []RegisterId
+	spans []mulSpan
+}
+
+// mulCut identifies a register cut into pieces of a given width.
+type mulCut struct {
+	reg   RegisterId
+	width uint
+}
+
+// mulEmitter generates the instructions of a planned multiplication.
+type mulEmitter[W word.Word[W]] struct {
+	alloc Allocator[W]
+	shape mulShape
+	// pieces of each register cut so far, so that a register multiplied more
+	// than once is cut only once.
+	cuts map[mulCut][]RegisterId
+	// registers read directly by a partial product (i.e. which were not cut).
+	direct map[RegisterId]bool
+	insns  []Bytecode[W]
+}
+
+func (p *mulEmitter[W]) emit(plan *mulPlan, sources [][]RegisterId, targets []RegisterId) []Bytecode[W] {
+	var (
+		acc   = p.cut(sources[0], plan.first)
+		joins []Bytecode[W]
+	)
 	//
-	for _, l := range limbs {
-		w += alloc.Register(l).Bitwidth().Unwrap()
+	for i, step := range plan.steps {
+		var (
+			cells   mulValue
+			factors []mulOperand
+		)
+		//
+		if step.operand >= 0 {
+			factors = p.registerFactors(p.cut(sources[step.operand], step.width))
+		} else {
+			factors = p.constantFactors(step)
+		}
+		//
+		if i+1 == len(plan.steps) {
+			cells, joins = p.targetCells(step, targets)
+		} else {
+			cells = p.freshCells([]uint{step.total}, step.cell)
+		}
+		//
+		p.multiply(step, acc, factors, cells)
+		acc = cells
 	}
 	//
-	return w
+	return append(p.insns, joins...)
 }
 
-// ceilDiv computes the ceiling of a/b for positive b.
-func ceilDiv(a, b uint) uint {
-	return (a + b - 1) / b
+// cut a (little endian) sequence of registers into pieces of at most the given
+// width.  A register which is already narrow enough is its own piece.
+func (p *mulEmitter[W]) cut(limbs []RegisterId, width uint) mulValue {
+	var (
+		value  mulValue
+		offset uint
+	)
+	//
+	for _, limb := range limbs {
+		var (
+			limbWidth = p.alloc.Register(limb).Bitwidth().Unwrap()
+			pieces    = []RegisterId{limb}
+		)
+		//
+		if limbWidth > width {
+			pieces = p.cutRegister(limb, limbWidth, width)
+		} else {
+			p.direct[limb] = true
+		}
+		//
+		for _, piece := range pieces {
+			var w = p.alloc.Register(piece).Bitwidth().Unwrap()
+			//
+			if w != 0 {
+				value.regs = append(value.regs, piece)
+				value.spans = append(value.spans, mulSpan{offset, w})
+				offset += w
+			}
+		}
+	}
+	//
+	return value
+}
+
+func (p *mulEmitter[W]) cutRegister(limb RegisterId, limbWidth uint, width uint) []RegisterId {
+	var key = mulCut{limb, width}
+	//
+	if pieces, ok := p.cuts[key]; ok {
+		return pieces
+	}
+	//
+	var pieces []RegisterId
+	//
+	for _, span := range cutSpans([]uint{limbWidth}, width) {
+		pieces = append(pieces, p.alloc.Allocate("s", util.Some(span.width)))
+	}
+	//
+	p.insns = append(p.insns, bytecode.AddVec[W](pieces, []RegisterId{limb}, util.Cast[uint16](limbWidth)))
+	p.cuts[key] = pieces
+	//
+	return pieces
+}
+
+// mulOperand is one factor of a partial product: either a register, or a
+// constant (in which case the register is absent).
+type mulOperand struct {
+	reg      util.Option[RegisterId]
+	offset   uint
+	constant *big.Int
+}
+
+func (p *mulEmitter[W]) registerFactors(value mulValue) []mulOperand {
+	var factors = make([]mulOperand, len(value.regs))
+	//
+	for i, reg := range value.regs {
+		factors[i] = mulOperand{util.Some(reg), value.spans[i].offset, big.NewInt(1)}
+	}
+	//
+	return factors
+}
+
+func (p *mulEmitter[W]) constantFactors(step mulStep) []mulOperand {
+	var factors []mulOperand
+	//
+	for _, f := range constantFactors(step.coefficient, step.width) {
+		factors = append(factors, mulOperand{util.None[RegisterId](), f.offset, f.maximum})
+	}
+	//
+	return factors
+}
+
+// freshCells allocates a new register for every cell of an intermediate
+// product.
+func (p *mulEmitter[W]) freshCells(limbs []uint, width uint) mulValue {
+	var value = mulValue{spans: cutSpans(limbs, width)}
+	//
+	for _, span := range value.spans {
+		value.regs = append(value.regs, p.alloc.Allocate("m", util.Some(span.width)))
+	}
+	//
+	return value
+}
+
+// targetCells determines the registers holding the cells of the final product.
+// A cell covering a whole target limb is that limb, whilst the cells of any
+// other limb are fresh registers which are subsequently concatenated into it.
+func (p *mulEmitter[W]) targetCells(step mulStep, targets []RegisterId) (mulValue, []Bytecode[W]) {
+	var (
+		value  mulValue
+		joins  []Bytecode[W]
+		offset uint
+	)
+	//
+	for _, limb := range targets {
+		var (
+			limbWidth = p.alloc.Register(limb).Bitwidth().Unwrap()
+			spans     = cutSpans([]uint{limbWidth}, step.cell)
+			regs      = []RegisterId{limb}
+		)
+		//
+		// A target limb which is also read by a partial product cannot be
+		// written until every partial product has been computed.
+		if len(spans) > 1 || (len(spans) == 1 && p.direct[limb]) {
+			regs = make([]RegisterId, len(spans))
+			//
+			for i, span := range spans {
+				regs[i] = p.alloc.Allocate("m", util.Some(span.width))
+			}
+			//
+			joins = append(joins, bytecode.AssignV[W]([]RegisterId{limb}, util.Cast[uint16](limbWidth), regs...))
+		}
+		//
+		for i, span := range spans {
+			value.regs = append(value.regs, regs[i])
+			value.spans = append(value.spans, mulSpan{offset + span.offset, span.width})
+		}
+		//
+		offset += limbWidth
+	}
+	//
+	return value, joins
+}
+
+// multiply the accumulator by the given factors, writing the result into the
+// given cells.
+func (p *mulEmitter[W]) multiply(step mulStep, acc mulValue, factors []mulOperand, cells mulValue) {
+	var (
+		terms    = make([][]bytecode.MulAddTerm[W], len(cells.regs))
+		overflow []bytecode.MulAddTerm[W]
+		// largest value of each overflowing partial product
+		maxima []*big.Int
+		cell   = cellIndex(cells.spans, step.total)
+		carry  = util.None[RegisterId]()
+	)
+	// Allocate partial products to cells.
+	for i, a := range acc.regs {
+		for _, b := range factors {
+			var (
+				offset  = acc.spans[i].offset + b.offset
+				regs    = []RegisterId{a}
+				maximum = maxValue(acc.spans[i].width)
+				coeff   = new(big.Int).Set(b.constant)
+			)
+			//
+			if b.reg.HasValue() {
+				regs = append(regs, b.reg.Unwrap())
+				maximum.Mul(maximum, maxValue(p.alloc.Register(b.reg.Unwrap()).Bitwidth().Unwrap()))
+				coeff.Mul(coeff, step.coefficient)
+			}
+			//
+			if offset >= step.total {
+				// A partial product beyond the target must be zero, which
+				// holds regardless of its (non-zero) coefficient.
+				overflow = append(overflow, bytecode.MulAddTerm[W]{Coefficient: toWord[W](big.NewInt(1)), Factors: regs})
+				maxima = append(maxima, maximum)
+			} else {
+				var c = cell[offset]
+				//
+				coeff.Lsh(coeff, offset-cells.spans[c].offset)
+				terms[c] = append(terms[c], bytecode.MulAddTerm[W]{Coefficient: toWord[W](coeff), Factors: regs})
+			}
+		}
+	}
+	// Sum each cell, threading the carries.
+	for i, reg := range cells.regs {
+		var targets = []RegisterId{reg}
+		//
+		if carry.HasValue() {
+			terms[i] = append(terms[i], bytecode.MulAddTerm[W]{
+				Coefficient: toWord[W](big.NewInt(1)), Factors: []RegisterId{carry.Unwrap()}})
+			carry = util.None[RegisterId]()
+		}
+		//
+		if width := step.carries[i]; width != 0 {
+			carry = util.Some(p.alloc.AllocateWide("c", width))
+			targets = append(targets, carry.Unwrap())
+		}
+		//
+		if len(terms[i]) == 0 {
+			var zero W
+			//
+			p.insns = append(p.insns, bytecode.LoadConst(reg, zero, util.Cast[uint16](cells.spans[i].width)))
+		} else {
+			p.insns = append(p.insns, bytecode.NewMulAdd(targets, terms[i]))
+		}
+	}
+	// Force the partial products beyond the target to zero, using as few
+	// instructions as the bandwidth permits.
+	for len(overflow) > 0 {
+		var (
+			n   = 0
+			sum big.Int
+		)
+		//
+		for n < len(overflow) && (n == 0 || fitsBandwidth(new(big.Int).Add(&sum, maxima[n]), p.shape.bandwidth)) {
+			sum.Add(&sum, maxima[n])
+			n++
+		}
+		//
+		p.insns = append(p.insns, bytecode.NewMulAdd([]RegisterId{p.alloc.ZeroRegister()}, overflow[:n]))
+		overflow, maxima = overflow[n:], maxima[n:]
+	}
+}
+
+// cellIndex maps every bit offset below the given total to the cell which
+// contains it.
+func cellIndex(cells []mulSpan, total uint) []int {
+	var index = make([]int, total)
+	//
+	for i, cell := range cells {
+		for offset := cell.offset; offset < cell.offset+cell.width; offset++ {
+			index[offset] = i
+		}
+	}
+	//
+	return index
+}
+
+func toWord[W word.Word[W]](value *big.Int) W {
+	var w W
+	//
+	return w.SetBigInt(value)
 }

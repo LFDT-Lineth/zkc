@@ -18,6 +18,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	"github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/transform/split"
@@ -38,11 +39,13 @@ func SplitRegisters[W Word[W]](target field.Config, program descriptor.Program[W
 		mods = program.Modules()
 		//
 		out = make([]descriptor.Module[W], len(mods))
+		// widest register which a static range table can check
+		staticWidth = math.FloorLog2(program.MaxStaticHeight())
 	)
 	//
 	for i, ith := range mods {
 		// construct limbs map for this module
-		mapping := split.NewLimbsMap(target, program.Field(), ith)
+		mapping := split.NewLimbsMap(target, program.Field(), staticWidth, ith)
 		// split the module
 		out[i] = splitModule(mapping, mods, ith)
 	}

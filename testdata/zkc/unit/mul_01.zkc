@@ -1,6 +1,6 @@
 pub input data(key:u8) -> (value:u256)
 
-// prove that x | y == z
+// u256 multplication
 fn main() {
     var x:u256 = data[0]
     var y:u256 = data[1]

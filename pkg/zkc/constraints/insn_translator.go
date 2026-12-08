@@ -111,6 +111,32 @@ func (p *InstructionTranslator[W, F]) translateMul(targets, sources []vm.Registe
 	return mirc.Sum(lhs).Equals(mirc.Product(rhs...))
 }
 
+// translateMulAdd translates a sum of products "targets = c₀·a₀·b₀ + … + cₙ·aₙ".
+// The splitting of multiplications guarantees neither side can reach the field
+// modulus, hence equality in the field implies equality over the integers.
+func (p *InstructionTranslator[W, F]) translateMulAdd(code *vm.BytecodeMulAdd[W]) Expr[F] {
+	var (
+		lhs = p.WriteAndShiftRegisters(code.Targets...)
+		rhs = make([]Expr[F], len(code.Terms))
+	)
+	//
+	for i, term := range code.Terms {
+		var factors []Expr[F]
+		// Optimise case where coeff == 1
+		if term.Coefficient.Cmp64(1) != 0 {
+			factors = append(factors, mirc.BigNumber[F](term.Coefficient.BigInt()))
+		}
+		//
+		for _, f := range term.Factors {
+			factors = append(factors, p.ReadRegister(f))
+		}
+		//
+		rhs[i] = mirc.Product(factors...)
+	}
+	//
+	return mirc.Sum(lhs).Equals(mirc.Sum(rhs))
+}
+
 // translateSub dispatches a subtraction. A subtract-with-borrow that carries a
 // sign bit uses the signed form; any other subtraction uses the unsigned form.
 func (p *InstructionTranslator[W, F]) translateSub(code *vm.BytecodeArith[W], enclosing vm.Module[W],

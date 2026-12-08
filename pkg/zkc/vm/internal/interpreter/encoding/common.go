@@ -281,6 +281,9 @@ const (
 	// TAILCALL_2 instruction: dedicated (narrow-only) encoding of TAILCALL_n
 	// for the common single-argument call, exactly as ENTER_2 is to ENTER_n.
 	TAILCALL_2
+	// MULADD (sum of products with vector target) instruction.  This has no
+	// wide form, since its register operands are always u16.
+	MULADD
 	//
 	MAX_BYTECODE
 )
@@ -437,6 +440,8 @@ func Encode[W word.Word[W]](b Bytecode[W], pc uint32, env Environment[W]) []uint
 		return Bitwise(b, env)
 	case *bytecode.Call[W]:
 		return Call(pc, b, env)
+	case *bytecode.MulAdd[W]:
+		return MulAdd(b, env)
 	case *bytecode.Cat[W]:
 		return Cat(b)
 	case *bytecode.CheckCast[W]:

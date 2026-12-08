@@ -1728,9 +1728,34 @@ func Test_ZkcUnit_PartialCall_05(t *testing.T) {
 // ===================================================================
 // MUL / MULMOD check Tests
 // ===================================================================
-// MUL check a u16
+// u256 * u256
 func Test_ZkcUnit_Mul_01(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/mul_01", DEFAULT_UNIT_CONFIG)
+}
+
+// u384 * u384
+func Test_ZkcUnit_Mul_02(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_02", DEFAULT_UNIT_CONFIG)
+}
+
+// u13 * u13 (not split on the larger fields)
+func Test_ZkcUnit_Mul_03(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_03", DEFAULT_UNIT_CONFIG)
+}
+
+// constant * u256 * u256
+func Test_ZkcUnit_Mul_04(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_04", DEFAULT_UNIT_CONFIG)
+}
+
+// u256 * u256 * u256
+func Test_ZkcUnit_Mul_05(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_05", DEFAULT_UNIT_CONFIG)
+}
+
+// small constant * u256 * u256
+func Test_ZkcUnit_Mul_06(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_06", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
