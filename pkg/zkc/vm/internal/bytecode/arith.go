@@ -81,7 +81,7 @@ func (p *Arith[W]) Validate(env Environment[W]) ([]error, bool) {
 func (p *Arith[W]) String(env Environment[W]) string {
 	var (
 		builder strings.Builder
-		cz      = IsUnusedConstant(p.Op, p.Constant)
+		cz      = IsUnusedConstant(p.Op, p.Constant, p.Bitwidth)
 		cstr    = fmt.Sprintf("0x%s", p.Constant.Text(16))
 		prefix  string
 	)

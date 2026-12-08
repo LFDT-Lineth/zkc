@@ -26,7 +26,7 @@ func Arith[W word.Word[W]](p bytecode.Arith[W], env Environment[W]) []uint32 {
 	var (
 		n             = len(p.Source)
 		m             = len(p.Target)
-		cz            = bytecode.IsUnusedConstant(p.Op, p.Constant)
+		cz            = bytecode.IsUnusedConstant(p.Op, p.Constant, p.Bitwidth)
 		constIsUint16 = p.Constant.Cmp64(0x1_0000) < 0
 	)
 	//
