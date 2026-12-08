@@ -22,12 +22,12 @@ import (
 )
 
 // Multiplication splits a multiplication instruction "target = k · s0 · … · sn"
-// into sum-of-products instructions (see bytecode.MulAdd), each of which fits
+// into sum-of-products instructions, each of which fits
 // within the bandwidth on its own.
 //
 // The approach is schoolbook long multiplication.  Each operand is cut into
-// "pieces" and the target into "cells" (see planMultiplication for how their
-// widths are chosen).  A partial product aᵢ·bⱼ of two pieces sits at the bit
+// "pieces" and the target into "cells".
+// A partial product aᵢ·bⱼ of two pieces sits at the bit
 // offset given by the sum of their offsets, and is placed in the cell which
 // contains that offset.  Each cell is then one instruction which sums its
 // partial products along with the carry from the cell below, and writes its
@@ -48,10 +48,12 @@ import (
 //	muladd    cell₁ = a₁b₁ + c
 //
 // A cell covering a whole target register is written into that register
-// directly; otherwise the cells of a register are concatenated.  The topmost
+// directly (this is the case for u16 multiplication in KOALABEAR_16 for example: input
+// are cut in u8 pieces, and the target is a u16 register).
+// Otherwise the cells of a register are concatenated.  The topmost
 // cell has no carry, and partial products beyond the target are summed into
 // instructions with a zero-width target.  Both reject a product which does not
-// fit the target: exactly the overflow check the unsplit multiply performs.
+// fit the target.
 //
 // The constant k is either folded into every partial product as a coefficient,
 // or multiplied into the first operand beforehand (whichever needs fewer
@@ -66,13 +68,11 @@ func Multiplication[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], ins
 	)
 	//
 	if len(insn.Source) == 0 || insn.Constant.Cmp64(0) == 0 {
-		// A product with no source registers is simply its constant, as is a
-		// product whose constant is zero.
+		// No source operands or a zero constant: the product is just the constant.
 		return loadConstant(alloc, targetLimbs, insn.Constant)
 	} else if len(targetLimbs) == len(insn.Target) && len(sourceLimbs) == len(insn.Source) &&
 		multiplicationFitsBandwidth(alloc, sourceLimbs, insn.Constant, mapping.BandWidth()) {
-		// Preserve a multiplication which needs no register splitting and whose
-		// largest possible result fits within the machine bandwidth.
+		// No register splitting needed: k * a *b fits within the bandwidth.
 		return []Bytecode[W]{bytecode.MulVecConst(targetLimbs, sourceLimbs, insn.Constant, insn.Bitwidth)}
 	}
 	//
