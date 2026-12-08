@@ -213,13 +213,16 @@ func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], 
 }
 
 // IsSubtractWithBorrow checks whether or not this corresponds with a "subtract with borrow" operation, or not.
-func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W]) bool {
+func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W], hasSignedBit bool) bool {
 	var (
 		lhsBitwidth = descriptor.BitwidthOf(env, code.Target...).Unwrap()
 		rhsBitwidth uint
 	)
 	if code.Op == OP_CSUB {
-		rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env).Unwrap()
+		// The sign bit is already inside the operation width when the targets still
+		// have that width and end in a u1.
+		withBitSign := lhsBitwidth != uint(code.Bitwidth) || !hasSignedBit
+		rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, withBitSign).Unwrap()
 	} else {
 		rhsBitwidth = descriptor.CalculateSubBitwidth(code.Source, code.Constant, env).Unwrap()
 	}
