@@ -184,7 +184,7 @@ func generateRaw(program descriptor.Program[word.Uint], cfg Config) (string, err
 	// memory's pages are row aligned, as checkpoint pages are addressed by row
 	// (see emitCheckpointWriter).
 	if g.config.CheckPointing.HasValue() {
-		if _, err := descriptor.CheckShardingStrategy(program, g.config.CheckPointing.Unwrap()); err != nil {
+		if _, err := program.BindGlobal(g.config.CheckPointing.Unwrap().Pivot()); err != nil {
 			return "", err
 		}
 		//

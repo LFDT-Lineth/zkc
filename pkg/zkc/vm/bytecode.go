@@ -145,10 +145,15 @@ type BytecodeEnvironment[W Word[W]] = bytecode.Environment[W]
 type Failure = interpreter.Failure
 
 // NewBytecodeInterpreter constructs an interpreter for executing the given
-// bytecode program.  The modulus is the prime characteristic of the surrounding
-// field, used when executing native field instructions.
+// bytecode program.
 func NewBytecodeInterpreter[W word.Word[W]](program Program[W]) *Interpreter[W] {
 	return interpreter.New(program, false)
+}
+
+// NewTracingInterpreter constructs an interpreter for tracing the given
+// bytecode program.
+func NewTracingInterpreter[W word.Word[W]](program Program[W]) *Interpreter[W] {
+	return interpreter.New(program, true)
 }
 
 // CompileProgram compiles a program descriptor into an binary (i.e. executable)
@@ -557,6 +562,8 @@ const (
 	OP_SUBMOD_P = bytecode.OP_SUBMOD_P
 	// OP_MULMOD_P multiplication modulo the field prime.
 	OP_MULMOD_P = bytecode.OP_MULMOD_P
+	// ROP_FAIL is the encoded fail opcode
+	ROP_FAIL = encoding.FAIL
 	// DIV_HINT division hint operation.
 	DIV_HINT = bytecode.DIV_HINT
 )

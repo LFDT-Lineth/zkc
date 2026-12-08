@@ -34,6 +34,15 @@ func NewShard[F field.Element[F]](modules []Module[F]) Shard[F] {
 	return Shard[F]{modules}
 }
 
+// CellCount counts the total number of cells in a given sharx
+func (p Shard[F]) CellCount() (count uint) {
+	for _, m := range p.modules {
+		count += m.Height() * m.Width()
+	}
+	//
+	return count
+}
+
 // IsEmpty determines whether or not this shard is completely empty.
 func (p Shard[F]) IsEmpty() bool {
 	return p.modules == nil

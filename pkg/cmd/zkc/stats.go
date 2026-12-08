@@ -557,7 +557,7 @@ func summariseAirModule[F field.Element[F]](mod schema.Module[F],
 		} else if strings.HasPrefix(mod.Name(), vm.RANGE_MODULE_PREFIX) {
 			// Recursive range modules are computed during trace expansion.
 			stats.typ = "function"
-		} else if strings.HasPrefix(mod.Name(), constraints.MAILBOX_MODULE_PREFIX) {
+		} else if constraints.IsMailboxName(mod.Name()) {
 			stats.typ = "mailbox"
 		} else {
 			panic(fmt.Sprintf("AIR module %s has no counterpart in the tracing program", mod.Name()))
