@@ -85,6 +85,27 @@ func NewProgram[W word.Word[W]](tracing bool, field field.Config, maxStaticHeigh
 	return Program[W]{modules, tracing, field, maxStaticHeight, nil}
 }
 
+// BindGlobal attempts to lookup the module identifier for a global function,
+// returning an error if it cannot be found.
+func (p Program[W]) BindGlobal(name string) (uint16, error) {
+	// Locate the function whose calls are to be checkpointed.
+	fid, ok := p.HasModule(name)
+	//
+	if !ok {
+		return math.MaxUint16, fmt.Errorf("unknown function \"%s\"", name)
+	}
+	// A checkpoint records no call stack, so each shard restarts at an entry
+	// to the shard function with no caller to return into.  This is only
+	// sound for #[global] functions, which never return and whose calls
+	// cross shards over the bus.  Any other function can yield an incomplete
+	// trace (or failing call lookups), so refuse it up front.
+	if f, ok := p.Module(fid).(*Function[W]); !ok || !f.Kind().IsGlobal() {
+		return fid, fmt.Errorf("cannot shard on \"%s\" (shard function must be #[global])", name)
+	}
+	// All good
+	return fid, nil
+}
+
 // BreakPoint returns a copy of this program in which a breakpoint has been
 // registered against the vector at a given location within the given function.
 // When execution reaches that vector, the breakpoint function registered with

@@ -135,11 +135,11 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 	input := filterInputs(binfile.RawProgram(), ParseInputFile(args[0]))
 	//
 	if preflight {
-		var maybeShard util.Option[trace.Shard[F]]
+		var maybeTrace util.Option[trace.Trace[F]]
 		// Perform preflight tracing
-		outputs, maybeShard, errors = binfile.PreFlight(input, traceConfig)
+		outputs, maybeTrace, errors = binfile.PreFlight(input, traceConfig)
 		// Convert shard into lazy trace
-		maybeTr = maybeShard.Map(trace.Shard[F].ToLazy)
+		maybeTr = maybeTrace.Map(trace.Trace[F].ToLazy)
 	} else {
 		// Always trace (no fast mode).  The raw (row-major) trace is retained for
 		// statistics, since it carries the original register/limb structure.
@@ -304,8 +304,6 @@ func init() {
 	rootCmd.AddCommand(traceCmd)
 	// Enforce gogen only usable with sharding (for now).
 	traceFlags.Require("gogen", "sharding")
-	// Enforce preflight and sharding cannot run together.
-	traceFlags.Exclude("preflight", "sharding")
 }
 
 func parseShardingConfig(spec string) vm.ShardingStrategy {

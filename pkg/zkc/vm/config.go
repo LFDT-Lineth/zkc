@@ -38,7 +38,7 @@ type CheckPointer struct {
 	// Checkpoint handler is triggered on every checkpoint generated, as they
 	// are generated.  Thus, some checkpoints will be generated even if
 	// execution eventually leads to a failure.
-	checkpoint func(uint64, checkpoint.CheckPoint)
+	CheckPoint func(uint64, checkpoint.CheckPoint)
 }
 
 // NewCheckPointer associates a checkpointing function with a given sharding strategy.
@@ -160,4 +160,9 @@ func (tb TraceConfig) PaddingStrategy() ir.PaddingStrategy {
 // Parallelism checks whether parallelism is enabled for this builder.
 func (tb TraceConfig) Parallelism() bool {
 	return tb.parallel
+}
+
+// ShardingStrategy returns the padding strategy configured for this builder.
+func (tb TraceConfig) ShardingStrategy() util.Option[ShardingStrategy] {
+	return tb.shardingStrategy
 }

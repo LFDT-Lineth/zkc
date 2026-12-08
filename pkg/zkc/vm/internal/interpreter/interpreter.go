@@ -29,15 +29,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// ExtractExecutingState extracts the currently executing state from the
-// bytecode intepreter.  That is, specifically, the current: executing function,
-// program counter and register values.
-func ExtractExecutingState[W word.Word[W]](p *Interpreter[W]) (fid uint16, pc uint32, st []W) {
-	lab := p.program.FunctionAt(p.pc)
-	//
-	return lab.ModuleId, uint32(lab.Point.Macro), p.dataStack.SliceEnd(uint(p.fp))
-}
-
 // Failure indicates a machine failure, such as executing a fail instruction.
 // Thus, a machine failure indicates specifically that the machine executed an
 // instruction which caused a recognised problem.  This includes executing a
@@ -353,6 +344,15 @@ func (p *Interpreter[W]) Outputs() map[string][]W {
 	}
 	//
 	return output
+}
+
+// ExecutingState extracts the currently executing state from the bytecode
+// intepreter.  That is, specifically, the current: executing function, program
+// counter and register values.
+func (p *Interpreter[W]) ExecutingState() (fid uint16, pc uint32, st []W) {
+	lab := p.program.FunctionAt(p.pc)
+	//
+	return lab.ModuleId, uint32(lab.Point.Macro), p.dataStack.SliceEnd(uint(p.fp))
 }
 
 // CheckPoint relevant state of the interpreter, such that execution can be

@@ -24,6 +24,29 @@ type Future[F any] func() (util.Option[Shard[F]], []error)
 // Trace represents a complete (sharded) trace.  That is, an array of shards.
 type Trace[F any] []Shard[F]
 
+// CellCount counts the total number of cells in a given trace
+func (p Trace[F]) CellCount() (count uint) {
+	for _, s := range p {
+		count += s.CellCount()
+	}
+	//
+	return count
+}
+
+// ToLazy converts a strict trace into a lazy trace via futures which simply
+// return its shards directly.
+func (p Trace[F]) ToLazy() LazyTrace[F] {
+	var futures = make([]Future[F], len(p))
+	// Construct futures which simply return the shards we already have.
+	for i, shard := range p {
+		futures[i] = func() (util.Option[Shard[F]], []error) {
+			return util.Some(shard), nil
+		}
+	}
+	// Done
+	return NewLazyTrace(futures...)
+}
+
 // LazyTrace represents a trace whose shards are loaded lazilty (i.e. on
 // demand).  The purpose of a lazy trace is to make it possible to consume (i.e.
 // process) the shards without holding all of them in memory at once.  The lazy

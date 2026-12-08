@@ -310,15 +310,15 @@ func runPreFlightTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestV
 	//
 	var (
 		preflight = optPreflight.Unwrap()
-		shard     = optTrace.Unwrap()
+		trace     = optTrace.Unwrap()
 	)
 	// Check matching outputs for preflight.
 	checkMatchingOutputs(t, program, out, test)
 	// Restrict shard to ensure fair comparison of just those modules in the
 	// preflight trace.
-	var filteredShard = filterPreflightTrace(program, shard)
+	var filteredTrace = filterPreflightTrace(trace)
 	// Finally, run the equality check
-	checkShardsMatch(t, test, binf.TracingProgram(), preflight, filteredShard)
+	checkTracesMatch(t, test, binf.TracingProgram(), sortTrace(preflight), sortTrace(filteredTrace))
 }
 
 func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
@@ -342,7 +342,7 @@ func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test Tes
 		filteredShard = constraints.FilterOnInputs(inputs, maybeShard.Unwrap())
 	)
 	// Finally, run the equality check
-	checkShardsMatch(t, test, binf.TracingProgram(), tracedInputs, filteredShard)
+	checkShardsMatch(t, test, binf.TracingProgram(), 0, tracedInputs, filteredShard)
 }
 
 // runTraceShapeTests checks properties of the generated trace which the
@@ -443,61 +443,102 @@ func checkMatchingOutputs(t *testing.T, p vm.Program[vm.Uint], actuals map[strin
 	}
 }
 
+func checkTracesMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W],
+	lhs, rhs trace.Trace[F]) {
+	//
+	for i := range max(len(lhs), len(rhs)) {
+		// FIXME: i < len(lhs) etc
+		checkShardsMatch(t, test, p, uint(i), lhs[i], rhs[i])
+	}
+}
+
 // Check that two shards for the same program are identical.
-func checkShardsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W],
-	lhs, rhs trace.Shard[F]) {
-	for i, m := range p.Modules() {
-		var mid = uint(i)
-		checkModulesMatch(t, test, m, mid, lhs, rhs)
+func checkShardsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W], sid uint,
+	l, r trace.Shard[F]) {
+	//
+	for mid := range max(l.Width(), r.Width()) {
+		var (
+			mod      string
+			lhs, rhs trace.Module[F]
+		)
+		// Initialise left-hand side
+		if mid < l.Width() {
+			lhs = l.Module(mid)
+			mod = lhs.Name()
+		}
+		// Initialise right-hand side
+		if mid < r.Width() {
+			rhs = r.Module(mid)
+			mod = rhs.Name()
+		}
+		// Sanity checks
+		if lhs.Height() != rhs.Height() {
+			t.Errorf("test (%s:%d) mismatched height for module \"%s\" in shard %d (was %d, expected %d)",
+				test.filename, test.line, mod, sid, lhs.Height(), rhs.Height())
+			//
+			continue
+		} else if lhs.IsEmpty() || rhs.IsEmpty() {
+			// Empty modules
+			if lhs.IsEmpty() != rhs.IsEmpty() {
+				// Sanity check that both modules are empty, and hence, can be ignored.
+				t.Errorf("test (%s:%d) mismatched module emptiness \"%s\" in sharsd %d",
+					test.filename, test.line, mod, sid)
+			}
+			//
+			continue
+		} else if lhs.Width() != rhs.Width() {
+			t.Errorf("test (%s:%d) mismatched width for module \"%s\" in shard %d (was %d, expected %d)",
+				test.filename, test.line, mod, sid, lhs.Width(), rhs.Width())
+			//
+			continue
+		}
+		//
+		if mid < p.Width() {
+			mod = p.Module(uint16(mid)).Name()
+			// Check name
+			if lhs.Name() != mod {
+				t.Errorf("test (%s:%d) misaligned module \"%s\" in shard %d (expected %s)",
+					test.filename, test.line, lhs.Name(), sid, mod)
+				//
+				continue
+			} else if rhs.Name() != mod {
+				t.Errorf("test (%s:%d) misaligned module \"%s\" in shard %d (expected %s)",
+					test.filename, test.line, rhs.Name(), sid, mod)
+				//
+				continue
+			}
+		} else if lhs.Name() != rhs.Name() {
+			t.Errorf("test (%s:%d) misaligned modules \"%s\" and \"%s\" in shard %d",
+				test.filename, test.line, lhs.Name(), rhs.Name(), sid)
+			//
+			continue
+		}
+		//
+		checkModulesMatch(t, test, mod, sid, lhs, rhs)
 	}
 }
 
 // Check that the relevant portions of the preflight module trace match those of the full trace exactly.
-func checkModulesMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, m vm.Module[W],
-	mid uint, l, r trace.Shard[F]) {
-	var (
-		lhs trace.Module[F]
-		rhs trace.Module[F]
-	)
-	// Initialise left-hand side
-	if mid < l.Width() {
-		lhs = l.Module(mid)
-	}
-	// Initialise right-hand side
-	if mid < r.Width() {
-		rhs = r.Module(mid)
-	}
+func checkModulesMatch[F field.Element[F]](t *testing.T, test TestVector, mod string,
+	sid uint, lhs, rhs trace.Module[F]) {
 	// Sanity check heights
-	if lhs.Height() != rhs.Height() {
-		t.Errorf("test (%s:%d) mismatched height for module \"%s\" (was %d, expected %d)", test.filename, test.line,
-			m.Name(), lhs.Height(), rhs.Height())
-	} else if lhs.IsEmpty() || rhs.IsEmpty() {
-		// Sanity check that both modules are empty, and hence, can be ignored.
-		if lhs.IsEmpty() != rhs.IsEmpty() {
-			t.Errorf("test (%s:%d) mismatched module emptiness \"%s\"", test.filename, test.line, m.Name())
-		}
-	} else if lhs.Width() != rhs.Width() {
-		t.Errorf("test (%s:%d) mismatched width for module \"%s\" (was %d, expected %d)", test.filename, test.line,
-			m.Name(), lhs.Width(), rhs.Width())
-	} else {
-		for i := range lhs.Width() {
-			var (
-				lhsColName = lhs.Descriptor().Columns[i].Name
-				rhsColName = rhs.Descriptor().Columns[i].Name
-			)
-			//
-			if lhsColName != rhsColName {
-				t.Errorf("test (%s:%d) mismatched column %d for module %s (was %s, expected %s)", test.filename, test.line, i,
-					m.Name(), lhsColName, rhsColName)
-			} else {
-				checkColumnsMatch(t, test, m, lhsColName, lhs.Column(i), rhs.Column(i))
-			}
+	for i := range lhs.Width() {
+		var (
+			lhsColName = lhs.Descriptor().Columns[i].Name
+			rhsColName = rhs.Descriptor().Columns[i].Name
+		)
+		//
+		if lhsColName != rhsColName {
+			t.Errorf("test (%s:%d) mismatched column %d for module %s in shard %d (was %s, expected %s)",
+				test.filename, test.line, i, mod, sid, lhsColName, rhsColName)
+		} else if !checkColumnsMatch(t, test, mod, lhsColName, lhs.Column(i), rhs.Column(i)) {
+			return
 		}
 	}
 }
 
-func checkColumnsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, m vm.Module[W], column string,
-	lhs, rhs array.Array[F]) {
+func checkColumnsMatch[F field.Element[F]](t *testing.T, test TestVector, mod string, column string,
+	lhs, rhs array.Array[F]) bool {
 	//
 	if lhs != nil && rhs != nil {
 		for i := range lhs.Len() {
@@ -508,13 +549,17 @@ func checkColumnsMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test Test
 			//
 			if pth.Cmp(tth) != 0 {
 				t.Errorf("test (%s:%d) mismatched value for column %s in module %s (was 0x%s, expected 0x%s)",
-					test.filename, test.line, column, m.Name(), pth.Text(16), tth.Text(16))
+					test.filename, test.line, column, mod, pth.Text(16), tth.Text(16))
+				// Early return
+				return false
 			}
 		}
 	} else if lhs != nil || rhs != nil {
 		t.Errorf("test (%s:%d) mismatched assignment for column %s in module %s",
-			test.filename, test.line, column, m.Name())
+			test.filename, test.line, column, mod)
 	}
+	//
+	return true
 }
 
 // Determine the instance (i.e. input arguments) for this row.  For a padding

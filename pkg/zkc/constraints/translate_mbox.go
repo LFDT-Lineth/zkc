@@ -14,6 +14,7 @@ package constraints
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir/mir"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
@@ -28,18 +29,21 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/source/sexp"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/machine"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/mirc"
 	tracer "github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
-// MAILBOX_MODULE_PREFIX is the prefix of the name of every mailbox.
-const MAILBOX_MODULE_PREFIX = "$mbox"
-
 // LOCAL_BUS_HANDLE_SUFFIX is the suffix of the handle of every local bus (i.e.
 // the permutation connecting a mailbox with the call sites of its global
 // function, and with that function itself).
 const LOCAL_BUS_HANDLE_SUFFIX = "$local"
+
+// IsMailboxName determines whether or not the given name identifies a mailbox.
+func IsMailboxName(name string) bool {
+	return strings.HasPrefix(name, machine.MAILBOX_MODULE_PREFIX)
+}
 
 // translateMailbox constructs a mailbox module for a given global function.  To
 // call into this function, callers must send local bus messages into this
@@ -67,7 +71,7 @@ func (p *constraintTranslator[W, F]) translateMailbox(modules []mir.Module[F],
 
 func (p *constraintTranslator[W, F]) createBusMailbox(id uint, callee *vm.Function[W]) mir.Module[F] {
 	var (
-		name    = fmt.Sprintf("%s_%s", MAILBOX_MODULE_PREFIX, callee.Name())
+		name    = machine.ToMailboxName(callee.Name())
 		handle  = fmt.Sprintf("%s$global", callee.Name())
 		mailbox mir.Module[F]
 		//

@@ -13,35 +13,8 @@
 package descriptor
 
 import (
-	"fmt"
-	"math"
-
 	"github.com/LFDT-Lineth/zkc/pkg/util"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
-
-// CheckShardingStrategy checks that a given sharding strategy is valid for a
-// given program, returning the module identifier of its shard function.  That
-// is, the shard function must exist and be #[global], and each shard must
-// contain at least one of its executions.
-func CheckShardingStrategy[W word.Word[W]](pr Program[W], strategy ShardingStrategy) (uint16, error) {
-	// Locate the function whose calls are to be checkpointed.
-	fid, ok := pr.HasModule(strategy.Pivot())
-	//
-	if !ok {
-		return math.MaxUint16, fmt.Errorf("unknown function \"%s\"", strategy.Pivot())
-	}
-	// A checkpoint records no call stack, so each shard restarts at an entry
-	// to the shard function with no caller to return into.  This is only
-	// sound for #[global] functions, which never return and whose calls
-	// cross shards over the bus.  Any other function can yield an incomplete
-	// trace (or failing call lookups), so refuse it up front.
-	if f, ok := pr.Module(fid).(*Function[W]); !ok || !f.Kind().IsGlobal() {
-		return fid, fmt.Errorf("cannot shard on \"%s\" (shard function must be #[global])", strategy.Pivot())
-	}
-	// All good
-	return fid, nil
-}
 
 // ShardingStrategy is used to configure parallel tracing.
 type ShardingStrategy interface {

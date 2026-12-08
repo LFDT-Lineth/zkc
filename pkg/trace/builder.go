@@ -49,6 +49,16 @@ func InitModuleBuilder[W word.Word[W]](descriptor ModuleDescriptor) *ModuleBuild
 	return &ModuleBuilder[W]{0, descriptor, columns}
 }
 
+// ResetModuleBuilder resets an existing module builder so it can be reused to
+// build another shard.
+func ResetModuleBuilder[W word.Word[W]](builder *ModuleBuilder[W]) {
+	for rid := range builder.descriptor.Columns {
+		var bitwidth = builder.descriptor.Columns[rid].Bitwidth.UnwrapOr(math.MaxUint)
+		// Allocate compact representation
+		builder.columns[rid] = array.Alloc[W](bitwidth)
+	}
+}
+
 // Build constructs a module from this builder.
 func (p *ModuleBuilder[F]) Build() Module[F] {
 	var columns = make([]array.Array[F], len(p.columns))
@@ -71,11 +81,6 @@ func (p *ModuleBuilder[F]) Append(row ...F) {
 	}
 	// Increment height
 	p.height++
-}
-
-// Height returns the current height of all columns in this module.
-func (p *ModuleBuilder[F]) Height() uint {
-	return p.height
 }
 
 // Width returns the number of columns in this module.
