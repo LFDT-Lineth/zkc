@@ -572,16 +572,20 @@ func NewRet[W word.Word[W]]() *Ret[W] {
 }
 
 // IsUnusedConstant checks whether a given constant is the "identity element".
-// This depends on the arithmetic operation in question.  For example, for
-// addition and subtraction, this is zero.  But, for multiplication it is one.
-func IsUnusedConstant[W word.Word[W]](op Operation, constant W) bool {
+// This depends on the arithmetic operation in question :
+// - addition and subtraction, this is zero
+// - multiplication it is one
+// - constant subtraction, zero only for a one-bit target, which copies the borrow into the sign bit
+func IsUnusedConstant[W word.Word[W]](op Operation, constant W, bitwidth uint16) bool {
 	switch op {
 	case OP_ADD, OP_ADDMOD_P:
 		return constant.Cmp64(0) == 0
-	case OP_SUB, OP_SUBMOD_P, OP_CSUB:
+	case OP_SUB, OP_SUBMOD_P:
 		return constant.Cmp64(0) == 0
 	case OP_MUL, OP_MULMOD_P:
 		return constant.Cmp64(1) == 0
+	case OP_CSUB:
+		return constant.Cmp64(0) == 0 && bitwidth == 1
 	default:
 		panic("unknown arithmetic operation")
 	}

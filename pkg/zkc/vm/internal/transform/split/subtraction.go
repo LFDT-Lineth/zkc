@@ -314,14 +314,20 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
 	}
-	// The only source is an incoming borrow and the constant is zero, so this
-	// chunk copies that borrow (sign = b).  Emit a SUB, which keeps the borrow
-	// as the minuend.
-	if len(chunk.sources) == 1 && isSourceBorrow(alloc, chunk.sources[0]) && chunk.constant.Cmp64(0) == 0 {
+	// The sign bit equals the incoming borrow. A wider limb stays a CSUB: 0 - b
+	if isBorrowSign(alloc, chunk) {
 		return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+}
+
+// isBorrowSign reports whether chunk is a subtraction's sign bit and that bit
+// equals the incoming borrow. The target is a single u1, its only source is
+// the borrow inserted by insertSubBorrowLines, and the constant is zero.
+func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
+	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && len(chunk.sources) == 1 &&
+		isSourceBorrow(alloc, chunk.sources[0]) && chunk.constant.Cmp64(0) == 0
 }
 
 // isSourceBorrow reports whether source is a borrow inserted by insertSubBorrowLines.
