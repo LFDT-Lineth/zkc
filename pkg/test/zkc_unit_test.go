@@ -500,14 +500,12 @@ func Test_ZkcUnit_Basic_118(t *testing.T) {
 
 func Test_ZkcUnit_Basic_119(t *testing.T) {
 	// see #2342
-	checkZkcUnit(t, "zkc/unit/basic_119", DEFAULT_UNIT_CONFIG.
-		GoGen(false).Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic_119", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
 func Test_ZkcUnit_Basic_120(t *testing.T) {
 	// see #2342
-	checkZkcUnit(t, "zkc/unit/basic_120", DEFAULT_UNIT_CONFIG.
-		GoGen(false).Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic_120", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
 func Test_ZkcUnit_Basic_121(t *testing.T) {
