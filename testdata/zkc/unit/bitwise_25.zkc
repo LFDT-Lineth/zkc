@@ -1,0 +1,35 @@
+pub input data(address:u3) -> (w:u64)
+
+// Bitwise NOT of cast operands at widths which span several limbs, and which
+// do not align with the limbs of the registers holding the operands.
+fn main() {
+    var a:u8 = data[0] as u8
+    var b:u16 = data[1] as u16
+    var c:u64 = data[2]
+    var d:u64 = data[3]
+    var exp_wide64:u64 = data[4]
+    var exp_wide40:u40 = data[5] as u40
+    var exp_narrow20:u20 = data[6] as u20
+    var exp_narrow40:u40 = data[7] as u40
+
+    // Widening: the (zero) high bits of the operand are complemented as well.
+    var wide64:u64 = ~(a as u64)
+    var wide40:u40 = ~(b as u40)
+    // Narrowing: only the low bits of the operand are complemented (which must
+    // fit within the narrower width).
+    var narrow20:u20 = ~(c as u20)
+    var narrow40:u40 = ~(d as u40)
+
+    if exp_wide64 != wide64 {
+        fail
+    }
+    if exp_wide40 != wide40 {
+        fail
+    }
+    if exp_narrow20 != narrow20 {
+        fail
+    }
+    if exp_narrow40 != narrow40 {
+        fail
+    }
+}
