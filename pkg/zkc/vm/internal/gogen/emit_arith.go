@@ -671,9 +671,11 @@ func storeHasSign(store storeView) bool {
 	if store.single != nil {
 		return store.single.width == 1
 	}
+	//
 	if len(store.limbs) == 0 {
 		return false
 	}
+	//
 	return store.limbs[len(store.limbs)-1].width == 1
 }
 

@@ -214,7 +214,8 @@ func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], 
 
 // IsSubtractWithBorrow checks whether or not this corresponds with a "subtract with borrow" operation, or not.
 // Checks if the target is wide enough to carry the result's sign.
-func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W], hasSignedBit bool) bool {
+func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W],
+	hasSignedBit bool) bool {
 	var (
 		lhsBitwidth = descriptor.BitwidthOf(env, code.Target...).Unwrap()
 		rhsBitwidth uint
