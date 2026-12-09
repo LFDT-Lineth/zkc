@@ -1,0 +1,19 @@
+input data(x:u16) -> (r:u8)
+
+fn main() {
+    var x:u16 = data[0] as u16
+    var y:u1 = is_zero(x)
+}
+
+#[native]
+fn is_zero(x:u16) -> (y:u1) {
+  var z:u10
+  //
+  if x == 0 {
+    z = 0
+  } else {
+    z = 1
+  }
+  //
+  y = z as u1
+}

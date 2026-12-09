@@ -52,9 +52,10 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 		mod.AddRegisters(regs[:n]...)
 		// By default, range-check output registers of native functions,
 		// see https://github.com/LFDT-Lineth/zkc/issues/2366
-		for i := fn.NumInputs(); i < n; i++ {
-			if fn.Registers()[i].IsRangeChecked() && !regs[i].IsNative() {
-				p.addRangeProof(mod, ctx, register.NewId(i), regs[i].Width())
+		for i, reg := range fn.Outputs() {
+			id := fn.NumInputs() + uint(i)
+			if reg.IsRangeChecked() && !reg.IsNative() {
+				p.addRangeProof(mod, ctx, register.NewId(id), regs[id].Width())
 			}
 		}
 		//
