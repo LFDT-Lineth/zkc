@@ -323,8 +323,10 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 }
 
 // isBorrowSign reports whether chunk is a subtraction's sign bit and that bit
-// equals the incoming borrow. The target is a single u1, its only source is
-// the borrow inserted by insertSubBorrowLines, and the constant is zero.
+// equals the incoming borrow:
+//    sign = previous borrow
+// The target is a single u1, its only source is the borrow inserted by 
+// insertSubBorrowLines, and the constant is zero.
 func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
 	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && len(chunk.sources) == 1 &&
 		isSourceBorrow(alloc, chunk.sources[0]) && chunk.constant.Cmp64(0) == 0

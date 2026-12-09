@@ -576,7 +576,7 @@ func NewRet[W word.Word[W]]() *Ret[W] {
 // - addition and subtraction, this is zero
 // - multiplication it is one
 // - constant subtraction, zero only for a one-bit target, which copies the borrow into the sign bit
-func IsUnusedConstant[W word.Word[W]](op Operation, constant W, bitwidth uint16) bool {
+func IsUnusedConstant[W word.Word[W]](op Operation, constant W, target_bitwidth uint16) bool {
 	switch op {
 	case OP_ADD, OP_ADDMOD_P:
 		return constant.Cmp64(0) == 0
@@ -585,7 +585,7 @@ func IsUnusedConstant[W word.Word[W]](op Operation, constant W, bitwidth uint16)
 	case OP_MUL, OP_MULMOD_P:
 		return constant.Cmp64(1) == 0
 	case OP_CSUB:
-		return constant.Cmp64(0) == 0 && bitwidth == 1
+		return constant.Cmp64(0) == 0 && target_bitwidth == 1
 	default:
 		panic("unknown arithmetic operation")
 	}

@@ -213,16 +213,27 @@ func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], 
 }
 
 // IsSubtractWithBorrow checks whether or not this corresponds with a "subtract with borrow" operation, or not.
+// Checks if the target is wide enough to carry the result's sign.
 func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W], hasSignedBit bool) bool {
 	var (
 		lhsBitwidth = descriptor.BitwidthOf(env, code.Target...).Unwrap()
 		rhsBitwidth uint
 	)
 	if code.Op == OP_CSUB {
-		// The sign bit is already inside the operation width when the targets still
-		// have that width and end in a u1.
-		withBitSign := lhsBitwidth != uint(code.Bitwidth) || !hasSignedBit
-		rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, withBitSign).Unwrap()
+		// In the case of the last CSUB chunk, its targets are no wider
+		// than the operation width because it has no appended borrow. 
+		// This holds for an unsplit single CSUB instruction.
+		isLastChunk := lhsBitwidth <= uint(code.Bitwidth)
+		// When no borrow was appended and targets have a sign bit, the sign bit
+		// is already accounted for. Passing withBitSign=false to CalculateCSubBitwidth
+		// keeps rhsBitwidth equal to the operation, ie target width, so the
+		// lhsBitwidth >= rhsBitwidth test below stays true and the limb is
+		// correctly routed as a subtract-with-borrow.
+		if isLastChunk && hasSignedBit {
+			rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, false).Unwrap()
+		} else {
+			rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, true).Unwrap()
+		}
 	} else {
 		rhsBitwidth = descriptor.CalculateSubBitwidth(code.Source, code.Constant, env).Unwrap()
 	}
