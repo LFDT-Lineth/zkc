@@ -95,7 +95,8 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 		return !insn.Constant.FitsWithin(mapping.RegisterWidth()) || bitwidth > mapping.BandWidth()
 	}
 	//
-	return (!insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()) || bitwidth > mapping.BandWidth()
+	return (!insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()) ||
+		bitwidth > mapping.BandWidth()
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
@@ -104,6 +105,7 @@ func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
 	}
 	//
 	var hasConstant = insn.Constant.Cmp64(0) != 0
+	//
 	return len(insn.Source) > 2 || (len(insn.Source) == 2 && hasConstant)
 }
 
@@ -343,5 +345,6 @@ func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
 func isSourceBorrow[W word.Word[W]](alloc Allocator[W], source RegisterId) bool {
 	var reg = alloc.Register(source)
 	//
-	return reg.Bitwidth().UnwrapOr(0) == 1 && strings.HasPrefix(reg.Name(), borrowRegisterPrefix+allocatedRegisterNumerator)
+	return reg.Bitwidth().UnwrapOr(0) == 1 &&
+		strings.HasPrefix(reg.Name(), borrowRegisterPrefix+allocatedRegisterNumerator)
 }

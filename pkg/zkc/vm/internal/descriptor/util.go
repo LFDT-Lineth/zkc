@@ -131,6 +131,7 @@ func CalculateCSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, bit
 	if withBitSign {
 		width++
 	}
+	//
 	return util.Some(width)
 }
 

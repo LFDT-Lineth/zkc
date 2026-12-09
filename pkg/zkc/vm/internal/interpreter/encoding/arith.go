@@ -457,8 +457,8 @@ func DecodeArith_nm[W word.Word[W]](pc uint32, codes []uint32, pool []W) (
 	return targets, sources, constant, bw, n
 }
 
-func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, target_bitwidth uint, sources []RegisterId, constant W,
-	op_width uint16, env descriptor.RegisterMap[W]) uint {
+func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, target_bitwidth uint, sources []RegisterId,
+	constant W, op_width uint16, env descriptor.RegisterMap[W]) uint {
 	//
 	var bitwidth util.Option[uint]
 	//
