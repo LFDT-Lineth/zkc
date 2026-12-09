@@ -58,7 +58,7 @@ func (p *FieldArith[W]) String(env Environment[W]) string {
 		symbol, prefix = p.Op.Symbol(), p.Op.Prefix()
 		// We pass a zero bitwidth to IsUnusedConstant for OP_CSUB
 		// It's only a copy for a one-bit target.
-		cz             = IsUnusedConstant(p.Op, p.Constant, 0)
+		cz = IsUnusedConstant(p.Op, p.Constant, 0)
 	)
 	//
 	builder.WriteString(prefix)
