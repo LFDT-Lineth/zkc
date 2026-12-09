@@ -74,9 +74,11 @@ func Subtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *
 // broken up.
 // A subtraction requires splitting:
 //   - when a source register must be split, because it maps to more than one limb;
-//   - when a constant-subtraction immediate exceeds the register width;
-//   - when a subtraction constant exceeds the register width and the target is
-//     narrower than the bandwidth.
+//   - for a constant-subtraction (CSUB), when the immediate exceeds the register
+//     width (the minuend is split into register-width limbs), or when the target
+//     is wider than the bandwidth and so cannot be held in a single limb;
+//   - for a plain subtraction, when the constant exceeds the register width and
+//     the target is narrower than the bandwidth.
 func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
 	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
 	//
@@ -86,9 +88,10 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 		}
 	}
 	// A CSUB immediate is the minuend, so it is split into register-width limbs
-	// whenever it does not fit.
+	// whenever it does not fit, or when the target is wider than the bandwidth and
+	// so cannot be held in a single limb.
 	if insn.Op == bytecode.OP_CSUB {
-		return !insn.Constant.FitsWithin(mapping.RegisterWidth())
+		return !insn.Constant.FitsWithin(mapping.RegisterWidth()) || bitwidth > mapping.BandWidth()
 	}
 	//
 	return !insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()
