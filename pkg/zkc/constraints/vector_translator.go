@@ -47,6 +47,9 @@ type VectorInsnTranslator[W vm.Word[W], F field.Element[F]] struct {
 	// oneHot holds the one-hot register groups declared by the vector's
 	// Dispatch bytecodes, used to shorten branch conditions at translation.
 	oneHot []oneHotGroup
+	// bandwidth of the target field (i.e. every value of this many bits is
+	// below its modulus).
+	bandwidth uint
 }
 
 // NewVectorTranslator constructs a translator for a specific bytecode vector.
@@ -60,6 +63,7 @@ func NewVectorTranslator[W vm.Word[W], F field.Element[F]](ctx schema.ModuleId, 
 	return VectorInsnTranslator[W, F]{
 		ctx, pc, vec, enclosing, writeMap, branchTable, framing,
 		collectOneHotGroups(vec.Bytecodes, writeMap),
+		field.BandWidth,
 	}
 }
 
@@ -144,7 +148,7 @@ func (p *VectorInsnTranslator[W, F]) translate() Expr[F] {
 		case *vm.BytecodeMulAdd[W]:
 			it := InstructionTranslator[W, F]{p, localWrites}
 			// translate sum-of-products assignment
-			local = it.translateMulAdd(c)
+			local = it.translateMulAdd(c, p.enclosing, p.bandwidth)
 		case *vm.BytecodeCat[W]:
 			it := InstructionTranslator[W, F]{p, localWrites}
 			// translate concatenation assignment

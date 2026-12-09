@@ -570,6 +570,10 @@ type BytecodeFieldArith[W Word[W]] = bytecode.FieldArith[W]
 // BytecodeMulAdd is a sum-of-products bytecode (target vector = sum of coefficient * register products).
 type BytecodeMulAdd[W Word[W]] = bytecode.MulAdd[W]
 
+// BytecodeMulAddTerm is one term of a sum-of-products bytecode (a coefficient
+// multiplied by one or two registers).
+type BytecodeMulAddTerm[W Word[W]] = bytecode.MulAddTerm[W]
+
 // BytecodeCat is a concatenation bytecode (target vector = sources joined by width).
 type BytecodeCat[W Word[W]] = bytecode.Cat[W]
 
