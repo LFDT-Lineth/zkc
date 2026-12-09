@@ -33,6 +33,9 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
+// MAILBOX_MODULE_PREFIX is the prefix of the name of every mailbox.
+const MAILBOX_MODULE_PREFIX = "$mbox"
+
 // translateMailbox constructs a mailbox module for a given global function.  To
 // call into this function, callers must send local bus messages into this
 // mailbox which are then dispatched onto the global bus.  The layout for a
@@ -59,7 +62,7 @@ func (p *constraintTranslator[W, F]) translateMailbox(modules []mir.Module[F],
 
 func (p *constraintTranslator[W, F]) createBusMailbox(id uint, callee *vm.Function[W]) mir.Module[F] {
 	var (
-		name    = fmt.Sprintf("%s$mbox", callee.Name())
+		name    = fmt.Sprintf("%s_%s", MAILBOX_MODULE_PREFIX, callee.Name())
 		handle  = fmt.Sprintf("%s$global", callee.Name())
 		mailbox mir.Module[F]
 		//
