@@ -503,7 +503,7 @@ func Test_ZkcUnit_Basic_119(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_120(t *testing.T) {
-	// see #2342
+	// #2007: support implicit sign bit
 	checkZkcUnit(t, "zkc/unit/basic_120", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
