@@ -1203,6 +1203,11 @@ func Test_ZkcInvalid_Global_04(t *testing.T) {
 	checkZkcInvalid(t, "zkc/invalid/global_04")
 }
 
+func Test_ZkcInvalid_Global_05(t *testing.T) {
+	// uncalled function which calls a (reachable) global function
+	checkZkcInvalid(t, "zkc/invalid/global_05")
+}
+
 // ===================================================================
 // Native Tests
 // ===================================================================
