@@ -221,7 +221,7 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 	)
 	if code.Op == OP_CSUB {
 		// In the case of the last CSUB chunk, its targets are no wider
-		// than the operation width because it has no appended borrow. 
+		// than the operation width because it has no appended borrow.
 		// This holds for an unsplit single CSUB instruction.
 		isLastChunk := lhsBitwidth <= uint(code.Bitwidth)
 		// When no borrow was appended and targets have a sign bit, the sign bit

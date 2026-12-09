@@ -80,7 +80,7 @@ func CalculateSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, env 
 // result of subtracting every source register from the constant. bitwidth is
 // the operation width carried on the arithmetic instruction. The constant is
 // bounded by that width, just as a SUB minuend is bounded by its register
-// width. 
+// width.
 // withBitSign adds one extra bit for the sign.
 func CalculateCSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, bitwidth uint16,
 	env RegisterMap[W], withBitSign bool) util.Option[uint] {
