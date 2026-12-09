@@ -381,12 +381,12 @@ func DecodeMove_1s1(pc uint32, codes []uint32) (rs, rd uint16, n uint32) {
 // encodeArith_vec encodes the general (multi-target, multi-source) vectored form
 // of an arithmetic instruction (ADD_nm/SUB_nm/MUL_nm).
 func encodeArith_vec[W word.Word[W]](aop bytecode.Operation, targets []RegisterId, sources []RegisterId,
-	constant W, operandWidth uint16, env Environment[W]) []uint32 {
+	constant W, op_width uint16, env Environment[W]) []uint32 {
 	var (
 		// determine total bitwidth of lhs
 		lhs_bitwidth = descriptor.BitwidthOf(env.RegisterMap(), targets...).Unwrap()
 		// determine bitwidth required for rhs
-		rhs_bitwidth = calculateArithBitwidth(aop, lhs_bitwidth, sources, constant, operandWidth, env.RegisterMap())
+		rhs_bitwidth = calculateArithBitwidth(aop, lhs_bitwidth, sources, constant, op_width, env.RegisterMap())
 		// determine overall bitwidth
 		bitwidth = max(lhs_bitwidth, rhs_bitwidth)
 	)
@@ -457,8 +457,8 @@ func DecodeArith_nm[W word.Word[W]](pc uint32, codes []uint32, pool []W) (
 	return targets, sources, constant, bw, n
 }
 
-func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, lhs_bitwidth uint, sources []RegisterId, constant W,
-	operandWidth uint16, env descriptor.RegisterMap[W]) uint {
+func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, target_bitwidth uint, sources []RegisterId, constant W,
+	op_width uint16, env descriptor.RegisterMap[W]) uint {
 	//
 	var bitwidth util.Option[uint]
 	//
@@ -468,12 +468,16 @@ func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, lhs_bitwidth
 	case bytecode.OP_SUB:
 		bitwidth = descriptor.CalculateSubBitwidth(sources, constant, env)
 	case bytecode.OP_CSUB:
-		bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, operandWidth, env, true)
-		// The last CSUB chunk has no appended borrow, so its targets are no wider
-		// than the operation width. The extra sign bit has no register there, and
-		// the slice width is the target width.
-		if aop == bytecode.OP_CSUB && lhs_bitwidth <= uint(operandWidth) {
-			bitwidth = util.Some(lhs_bitwidth)
+		// In the case of the last CSUB chunk, its targets are no wider
+		// than the operation width because it has no appended borrow. 
+		// The extra sign bit has no register there and the slice width is the target width.
+		// We call CalculateCSubBitwidth with withBitSign = false as we don't need to add the sign bit.
+		// Otherwise, we need to add the sign bit.
+		isLastChunk := target_bitwidth <=  uint(op_width)
+		if isLastChunk {
+			bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env, false)
+		} else {
+			bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env, true)
 		}
 	case bytecode.OP_MUL:
 		bitwidth = descriptor.CalculateMulBitwidth(sources, constant, env)
