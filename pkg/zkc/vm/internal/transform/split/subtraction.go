@@ -78,7 +78,8 @@ func Subtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *
 //     width (the minuend is split into register-width limbs), or when the target
 //     is wider than the bandwidth and so cannot be held in a single limb;
 //   - for a plain subtraction, when the constant exceeds the register width and
-//     the target is narrower than the bandwidth.
+//     the target is narrower than the bandwidth, or when the target is wider
+//     than the bandwidth and so cannot be held in a single limb.
 func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
 	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
 	//
@@ -94,7 +95,7 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 		return !insn.Constant.FitsWithin(mapping.RegisterWidth()) || bitwidth > mapping.BandWidth()
 	}
 	//
-	return !insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()
+	return (!insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()) || bitwidth > mapping.BandWidth()
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
@@ -327,8 +328,10 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 
 // isBorrowSign reports whether chunk is a subtraction's sign bit and that bit
 // equals the incoming borrow:
-//    sign = previous borrow
-// The target is a single u1, its only source is the borrow inserted by 
+//
+//	sign = previous borrow
+//
+// The target is a single u1, its only source is the borrow inserted by
 // insertSubBorrowLines, and the constant is zero.
 func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
 	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && len(chunk.sources) == 1 &&
