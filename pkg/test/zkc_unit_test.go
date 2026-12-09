@@ -837,6 +837,10 @@ func Test_ZkcUnit_While_07(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/while_07", DEFAULT_UNIT_CONFIG)
 }
 
+func Test_ZkcUnit_While_08(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/while_08", DEFAULT_UNIT_CONFIG)
+}
+
 func Test_ZkcUnit_For_01(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/for_01", DEFAULT_UNIT_CONFIG)
 }
@@ -964,6 +968,34 @@ func Test_ZkcUnit_Bitwise_21(t *testing.T) {
 // of two without exceeding the register width.
 func Test_ZkcUnit_Bitwise_22(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/bitwise_22", DEFAULT_UNIT_CONFIG)
+}
+
+// This tests AND/OR/XOR on operands of differing widths (u23 and u24) which
+// share a single helper, into which the narrower operands are zero extended.
+func Test_ZkcUnit_Bitwise_23(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_23", DEFAULT_UNIT_CONFIG)
+}
+
+// This tests NOT on a cast operand, where the width of the operation differs
+// from that of the register holding the operand.
+func Test_ZkcUnit_Bitwise_24(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_24", DEFAULT_UNIT_CONFIG)
+}
+
+// This tests NOT on cast operands at widths which span several limbs.
+func Test_ZkcUnit_Bitwise_25(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_25", DEFAULT_UNIT_CONFIG)
+}
+
+// This tests AND/OR/XOR on narrowed operands, where the width of the operation
+// is below that of the registers holding its operands.
+func Test_ZkcUnit_Bitwise_26(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_26", DEFAULT_UNIT_CONFIG)
+}
+
+// This tests NOT on a norrowed u128 to u8 operand
+func Test_ZkcUnit_Bitwise_27(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/bitwise_27", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
