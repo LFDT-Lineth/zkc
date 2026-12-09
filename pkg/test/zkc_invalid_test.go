@@ -816,6 +816,25 @@ func Test_ZkcInvalid_Div_09(t *testing.T) {
 }
 
 // ===================================================================
+// Multiplication Tests
+// ===================================================================
+
+// multiplication by 0
+func Test_ZkcInvalid_Mul_01(t *testing.T) {
+	checkZkcInvalid(t, "zkc/invalid/mul_01")
+}
+
+// multiplication by a constant which is 0
+func Test_ZkcInvalid_Mul_02(t *testing.T) {
+	checkZkcInvalid(t, "zkc/invalid/mul_02")
+}
+
+// field multiplication by 0
+func Test_ZkcInvalid_Mul_03(t *testing.T) {
+	checkZkcInvalid(t, "zkc/invalid/mul_03")
+}
+
+// ===================================================================
 // Remainder Tests
 // ===================================================================
 

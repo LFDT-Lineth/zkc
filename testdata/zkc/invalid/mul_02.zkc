@@ -1,0 +1,6 @@
+//error:5:13-17:multiplication by constant zero
+const ZERO:u64 = 0
+
+fn f(x:u64, y:u64) -> (z:u64) {
+    z = x * ZERO * y
+}
