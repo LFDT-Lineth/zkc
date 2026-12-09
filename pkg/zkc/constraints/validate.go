@@ -14,6 +14,7 @@ package constraints
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/mir"
@@ -141,11 +142,11 @@ func validateModuleReachability[F field.Element[F]](schema sc.Schema[F]) (errs [
 // point "main".  A lookup reaches a module when one of its target vectors sits
 // in that module; it emanates from the modules its source vectors sit in.
 // Likewise, a bus reaches the modules of its receive ports and emanates from
-// those of its send ports, whilst a permutation connects the modules on either
-// side in both directions (this is how a call into a global function is
-// connected via its mailbox, see translateMailbox).  When the schema has no
-// "main" module there is no entry point, and every module is considered
-// reachable.
+// those of its send ports.  Finally, a permutation which is the local bus of a
+// mailbox is reached from the call sites of its global function and, in turn,
+// reaches that function (see indexPermutationEdges); any other permutation
+// reaches nothing.  When the schema has no "main" module there is no entry
+// point, and every module is considered reachable.
 func UnreachableModules[F field.Element[F]](schema sc.Schema[F]) (unreachable []string) {
 	var (
 		reached  = make([]bool, schema.Modules().Count())
@@ -170,7 +171,7 @@ func UnreachableModules[F field.Element[F]](schema sc.Schema[F]) (unreachable []
 		case *lookup.Constraint[F]:
 			indexLookupEdges(c, outgoing)
 		case *permutation.Constraint[F]:
-			indexPermutationEdges(c, outgoing)
+			indexPermutationEdges(c, schema, outgoing)
 		case *bus.Constraint[F]:
 			indexBusEdges(c, outgoing)
 		}
@@ -207,18 +208,48 @@ func indexLookupEdges[F field.Element[F]](c *lookup.Constraint[F], outgoing map[
 	}
 }
 
-// indexPermutationEdges records an edge between each module on the left with
-// each module on the right (i.e. unlike for a lookup, a permutation is
-// considered a bi-directional constraint).
-func indexPermutationEdges[F field.Element[F]](c *permutation.Constraint[F], outgoing map[sc.ModuleId][]sc.ModuleId) {
-	for _, left := range c.Left {
-		for _, right := range c.Right {
-			// left --> right
-			outgoing[left.Context()] = append(outgoing[left.Context()], right.Context())
-			// right --> left
-			outgoing[right.Context()] = append(outgoing[right.Context()], left.Context())
+// indexPermutationEdges records the edges arising from the given permutation.
+// Only the local bus of a mailbox gives rise to any (see translateMailbox), as
+// identified by the suffix of its handle; any other permutation contributes no
+// edges.  The left side of a local bus is the mailbox itself, whilst each
+// vector on its right is either a call site sending into the mailbox or the
+// callee receiving from it.  Thus, a call site reaches the mailbox and the
+// mailbox reaches the callee, but not vice versa: a call into a (reachable)
+// global function does not make the caller reachable.
+func indexPermutationEdges[F field.Element[F]](c *permutation.Constraint[F], schema sc.Schema[F],
+	outgoing map[sc.ModuleId][]sc.ModuleId) {
+	// First, determine whether or not this permutation implements a "local bus".
+	if strings.HasSuffix(c.Handle, LOCAL_BUS_HANDLE_SUFFIX) {
+		// Yes, therefore, decode the direction of message sends.
+		for _, left := range c.Left {
+			for _, right := range c.Right {
+				if isLocalBusSend(right, schema) {
+					// right --> left
+					outgoing[right.Context()] = append(outgoing[right.Context()], left.Context())
+				} else {
+					// left --> right
+					outgoing[left.Context()] = append(outgoing[left.Context()], right.Context())
+				}
+			}
 		}
 	}
+}
+
+// isLocalBusSend determines whether a vector feeding the local bus of a mailbox
+// is that of a call site (i.e. a send), as opposed to that of the callee (i.e.
+// a receive).  Such vectors end with their send and recv lines, both of which
+// are constant registers: a call site provides (1,0), whilst the callee
+// provides (0,1) (see addLocalSendRec).
+func isLocalBusSend[F field.Element[F]](v constraint.Vector, schema sc.Schema[F]) bool {
+	var n = v.Len()
+	// Sanity check there are send / recv lines
+	if n < 2 {
+		return false
+	}
+	//
+	send := schema.Module(v.Context()).Register(v.Ith(n - 2))
+	//
+	return send.IsConstant() && send.Constant().IsOne()
 }
 
 // indexBusEdges records, for each module sending on the given bus, the modules

@@ -36,6 +36,11 @@ import (
 // MAILBOX_MODULE_PREFIX is the prefix of the name of every mailbox.
 const MAILBOX_MODULE_PREFIX = "$mbox"
 
+// LOCAL_BUS_HANDLE_SUFFIX is the suffix of the handle of every local bus (i.e.
+// the permutation connecting a mailbox with the call sites of its global
+// function, and with that function itself).
+const LOCAL_BUS_HANDLE_SUFFIX = "$local"
+
 // translateMailbox constructs a mailbox module for a given global function.  To
 // call into this function, callers must send local bus messages into this
 // mailbox which are then dispatched onto the global bus.  The layout for a
@@ -122,7 +127,7 @@ func (p *constraintTranslator[W, F]) addLocalSendRec(from, to schema.ModuleId, s
 func (p *constraintTranslator[W, F]) addLocalBus(mailboxId uint, mailbox *schema.Table[F],
 	calleeId schema.ModuleId, callee *vm.Function[W]) {
 	var (
-		handle = fmt.Sprintf("%s$local", callee.Name())
+		handle = callee.Name() + LOCAL_BUS_HANDLE_SUFFIX
 		// determine line identifiers
 		mailboxVec = mailboxLineVector(mailboxId, callee.NumInputOutputs())
 	)
