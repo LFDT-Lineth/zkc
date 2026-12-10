@@ -175,6 +175,18 @@ func Test_ZkcUtil_BigNum_18(t *testing.T) {
 }
 
 // ===================================================================
+// Global Tests
+// ===================================================================
+
+func Test_ZkcUtil_Global_01(t *testing.T) {
+	checkZkcUtil(t, "zkc/util/global_01", DEFAULT_UTIL_CONFIG)
+}
+
+func Test_ZkcUtil_Global_02(t *testing.T) {
+	checkZkcUtil(t, "zkc/util/global_02", DEFAULT_UTIL_CONFIG)
+}
+
+// ===================================================================
 // Sharding Tests
 // ===================================================================
 
@@ -208,6 +220,14 @@ func Test_ZkcUtil_Sharding_07(t *testing.T) {
 
 func Test_ZkcUtil_Sharding_08(t *testing.T) {
 	checkZkcUtil(t, "zkc/util/sharding_08", DEFAULT_UTIL_CONFIG.Sharding("step", 1, 1))
+}
+
+func Test_ZkcUtil_Sharding_09(t *testing.T) {
+	checkZkcUtil(t, "zkc/util/sharding_09", DEFAULT_UTIL_CONFIG.Sharding("copy", 1, 1))
+}
+
+func Test_ZkcUtil_Sharding_10(t *testing.T) {
+	checkZkcUtil(t, "zkc/util/sharding_10", DEFAULT_UTIL_CONFIG.Sharding("checkNonZero", 1, 256))
 }
 
 // ===================================================================
