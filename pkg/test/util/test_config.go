@@ -22,7 +22,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/file"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
-	zkc_util "github.com/LFDT-Lineth/zkc/pkg/zkc/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
@@ -302,14 +301,14 @@ func readTestsFile(t *testing.T, cfg TestFileConfig, test string) ([]TestVector,
 		// Parse input line as JSON
 		if line != "" && !strings.HasPrefix(line, ";;") {
 			// Read inputs / outputs
-			data, err := zkc_util.ParseJsonInputFile([]byte(line))
+			data, overrides, err := parseJsonTestInputFile([]byte(line))
 			//
 			if err != nil {
 				t.Errorf("%s:%d: %s", filename, i+1, err)
 				continue
 			}
 			//
-			tests = append(tests, TestVector{filename, uint(i + 1), cfg.expected, data})
+			tests = append(tests, TestVector{filename, uint(i + 1), cfg.expected, data, overrides})
 		}
 	}
 	// Success

@@ -53,12 +53,13 @@ type Tracer[W Word[W], F Element[F], T any] interface {
 // abstracts the myriad different ways this can be done (e.g. sharding,
 // parallelism, etc).
 type TraceBuilder[W Word[W], F field.Element[F], T Tracer[W, F, T], E Word[E]] struct {
-	config           TraceConfig
-	builder          ir.TraceBuilder[F]
-	executionProgram Program[E]
-	tracingProgram   Program[W]
-	gogenProgram     Program[Uint]
-	constraints      air.Schema[F]
+	config            TraceConfig
+	builder           ir.TraceBuilder[F]
+	executionProgram  Program[E]
+	tracingProgram    Program[W]
+	gogenProgram      Program[Uint]
+	constraints       air.Schema[F]
+	rawShardTransform func(trace.Shard[F]) (trace.Shard[F], error)
 }
 
 // NewTraceBuilder constructs a default tracer builder which, most likely,
@@ -79,7 +80,17 @@ func NewTraceBuilder[W Word[W], F Element[F], T Tracer[W, F, T], E Word[E]](conf
 		executionProgram,
 		tracingProgram,
 		gogenProgram,
-		constraints}
+		constraints,
+		nil}
+}
+
+// WithRawShardTransform sets an optional transformation to apply to each raw
+// traced shard before padding and constraint expansion.
+func (p TraceBuilder[W, F, T, E]) WithRawShardTransform(
+	transform func(trace.Shard[F]) (trace.Shard[F], error),
+) TraceBuilder[W, F, T, E] {
+	p.rawShardTransform = transform
+	return p
 }
 
 // BootAndTrace generates a suitable trace from the given inputs for the contraints
@@ -171,6 +182,12 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array
 //     This cannot happen any earlier, since their height is only known once
 //     they are filled.
 func (p TraceBuilder[W, F, T, E]) buildShard(raw trace.Shard[F]) (trace.Shard[F], []error) {
+	if p.rawShardTransform != nil {
+		var err error
+		if raw, err = p.rawShardTransform(raw); err != nil {
+			return raw, []error{err}
+		}
+	}
 	// Steps 1 and 2
 	shard, errs := p.builder.BuildShard(p.constraints, raw)
 	//
