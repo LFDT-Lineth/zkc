@@ -187,15 +187,12 @@ func (p *BitwidthGadget[F]) constructTypeProof(handle module.Name, bitwidth uint
 	// Recursively proof lo/hi columns
 	p.Constrain(register.NewRef(mid, vidLo), loWidth)
 	p.Constrain(register.NewRef(mid, vidHi), hiWidth)
-	// Construct corresponding register refs
-	v := register.NewRef(mid, vid)
-	vLo := register.NewRef(mid, vidLo)
-	vHi := register.NewRef(mid, vidHi)
 	// Add (initially empty) assignment
 	module.AddAssignment(&typeDecomposition[F]{
+		mid,
 		loWidth, hiWidth,
 		nil,
-		[]register.Ref{v, vLo, vHi},
+		[]register.Id{vid, vidLo, vidHi},
 	})
 	// Done
 	return mid
@@ -206,6 +203,8 @@ func (p *BitwidthGadget[F]) constructTypeProof(handle module.Name, bitwidth uint
 // ============================================================================
 
 type typeDecomposition[F field.Element[F]] struct {
+	// target module
+	context uint
 	// Limb widths of decomposition.
 	loWidth, hiWidth uint
 	// Source registers being decomposed which represent the set of all the
@@ -214,7 +213,7 @@ type typeDecomposition[F field.Element[F]] struct {
 	// Target registers for decomposition.  There are always exactly three
 	// registers, where the first holds the original value, followed by the
 	// least significant (lo) limb and, finally, the most significant (hi) limb.
-	targets []register.Ref
+	targets []register.Id
 }
 
 // AddSource adds a new source column to this decomposition.
@@ -222,10 +221,15 @@ func (p *typeDecomposition[F]) AddSource(source register.Ref) {
 	p.sources = append(p.sources, source)
 }
 
+// Context implementation for schema.Assignment interface
+func (p *typeDecomposition[F]) Context() sc.ModuleId {
+	return p.context
+}
+
 // Compute computes the values of columns defined by this assignment.
 // This requires computing the value of each byte column in the decomposition.
 func (p *typeDecomposition[F]) Compute(tr trace.Shard[F], schema sc.Schema[F],
-) ([]array.Array[F], error) {
+) ([]array.Array[F], bool, error) {
 	// Read inputs
 	sources := assignment.ReadRegistersRef(tr, p.sources...)
 	// Combine all sources
@@ -233,7 +237,7 @@ func (p *typeDecomposition[F]) Compute(tr trace.Shard[F], schema sc.Schema[F],
 	// Generate decomposition
 	data := computeDecomposition(p.loWidth, p.hiWidth, combined)
 	// Done
-	return data, nil
+	return data, true, nil
 }
 
 // Bounds determines the well-definedness bounds for this assignment for both
@@ -258,7 +262,7 @@ func (p *typeDecomposition[F]) RegistersRead() []register.Ref {
 }
 
 // RegistersWritten identifies registers assigned by this assignment.
-func (p *typeDecomposition[F]) RegistersWritten() []register.Ref {
+func (p *typeDecomposition[F]) RegistersWritten() []register.Id {
 	return p.targets
 }
 
@@ -268,11 +272,11 @@ func (p *typeDecomposition[F]) Lisp(schema sc.Schema[F]) sexp.SExp {
 	var (
 		targets = sexp.EmptyList()
 		sources = sexp.EmptyList()
+		module  = schema.Module(p.context)
 	)
 
-	for _, ref := range p.targets {
-		module := schema.Module(ref.Module())
-		ith := module.Register(ref.Register())
+	for _, rid := range p.targets {
+		ith := module.Register(rid)
 		name := sexp.NewSymbol(ith.QualifiedName(module))
 		datatype := sexp.NewSymbol(fmt.Sprintf("u%d", ith.Width()))
 		def := sexp.NewList([]sexp.SExp{name, datatype})

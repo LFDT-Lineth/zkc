@@ -17,6 +17,7 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	pow "github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
@@ -33,13 +34,33 @@ func FilterOnInputs[T any, F field.Element[F]](inputs map[string]T, shard trace.
 	})
 }
 
-// ToRegisters converts an array of register descriptors into an array of scheme
+// toRegisters converts an array of register descriptors into an array of scheme
 // registers.
 func toRegisters[W vm.Word[W], F field.Element[F]](registers []vm.Register[W]) []register.Register[F] {
 	var regs = make([]register.Register[F], len(registers))
 	//
 	for i, r := range registers {
 		regs[i] = r.ToRawRegister[F]()
+	}
+	//
+	return regs
+}
+
+// toComputedRegisters converts an array of register descriptors into an array
+// of scheme registers, whilst also changing their kind to COMPUTED.
+func toComputedRegisters[W vm.Word[W], F field.Element[F]](registers []vm.Register[W]) []register.Register[F] {
+	return array.Map(registers, func(_ uint, reg vm.Register[W]) register.Register[F] {
+		var r = reg.ToRawRegister[F]()
+		return register.NewComputed(r.Name(), r.WidthOrNative(), r.Padding())
+	})
+}
+
+// toRegisterIds constructs a batch of sequential register ids.
+func toRegisterIds(n uint) []register.Id {
+	var regs = make([]register.Id, n)
+	//
+	for i := range n {
+		regs[i] = register.NewId(i)
 	}
 	//
 	return regs

@@ -36,9 +36,10 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 		framing Framing[F]
 		// IS_PC_<k> program counter selectors, only for MLI.
 		pcSelectors []register.Id
-		// $ret register, used to guard lookup for OLI.
-		// TODO: see https://github.com/LFDT-Lineth/zkc/issues/1975
-		ret register.Id
+		// $ret register identifies "terminating rows".  These are rows where
+		// the input/output registers are valid with respect to the given
+		// function.
+		ret = register.NewId(uint(len(regs)))
 		// Default padding
 		padding F
 	)
@@ -48,14 +49,12 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 	// interface (input / output registers) and skip all framing /
 	// instruction-level constraints.
 	if fn.IsNative() {
-		mod.AddRegisters(regs[:tracer.NativeInterfaceWidth(*fn)]...)
+		mod.AddRegisters(regs[:fn.NumInputOutputs()]...)
 		//
 		return mod
 	}
 	// Add all registers
 	mod.AddRegisters(regs...)
-
-	ret = register.NewId(mod.Width())
 	// Add control registers for Multi Line Instruction
 	if !fn.IsOneLine() {
 		var (
@@ -63,23 +62,32 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 			pc          = register.NewId(mod.Width() + 1)
 		)
 		// Create return line
-		mod.AddRegisters(register.NewComputed[F](tracer.RET_NAME, 1, padding))
+		mod.AddRegisters(register.NewComputed(tracer.RET_NAME, 1, padding))
 		// Create program counter
-		mod.AddRegisters(register.NewComputed[F](tracer.PC_NAME, fn.PcWidth(), padding))
+		mod.AddRegisters(register.NewComputed(tracer.PC_NAME, fn.PcWidth(), padding))
 		// Add IS_PC_<k> program counter selectors (one per code line)
 		pcSelectors = make([]register.Id, len(fn.Vectors()))
 		for c := range pcSelectors {
 			pcSelectors[c] = register.NewId(mod.Width())
-			mod.AddRegisters(register.NewComputed[F](tracer.SelectorName(uint(c)), 1, padding))
+			mod.AddRegisters(register.NewComputed(tracer.SelectorName(uint(c)), 1, padding))
 		}
 		// Initialise multi-line framing
-		framing, constraints = initMultiLineFraming[F](ctx, pc, ret, pcSelectors, regs, len(fn.Vectors()))
+		framing, constraints = initMultiLineFraming(ctx, pc, ret, pcSelectors, regs, len(fn.Vectors()))
 		// Include framing constraints
 		mod.AddConstraints(constraints...)
 	} else {
 		framing = mirc.NewAtomicFraming[F]()
 
 		mod.AddRegisters(register.NewComputed[F](tracer.RET_NAME, 1, padding))
+	}
+	// Include local bus constraint (for global functions)
+	if fn.Kind().IsGlobal() {
+		var (
+			zero = mod.AddConstant(field.Zero[F]())
+			one  = mod.AddConstant(field.One[F]())
+		)
+		// Global functions require a local receipt
+		p.addLocalSendRec(ctx, ctx, ret, toRegisterIds(fn.NumInputOutputs()), zero, one)
 	}
 	// Translate all bytecode vectors
 	for pc, vec := range fn.Vectors() {
@@ -117,9 +125,9 @@ func (p *constraintTranslator[W, F]) translateFunction(ctx schema.ModuleId, fn *
 	// that will be introduced later will be already range-proved (as a product of bit registers).
 	// Note that registers coming from control flow have been added to the module before this point,
 	// so they will be range-proved as well.
-	p.addRangeProofConstraints(mod, ctx, fn.Registers()...)
+	p.emitRangeChecks(mod, ctx, fn.Registers()...)
 	// Emit lookup constraints for any function calls and memory accesses made
-	// by this function (recording send ports for calls into global functions).
+	// by this function (recording send vectors for calls into global functions).
 	p.addLookups(mod, ctx, fn, pcSelectors, ret)
 	// Done
 	return mod

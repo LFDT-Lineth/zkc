@@ -139,7 +139,7 @@ func (p *constraintTranslator[W, F]) translateReadWriteMemory(ctx schema.ModuleI
 	// value / timestamp-written columns pinned by the caller lookup — are not
 	// otherwise constrained.  1-bit columns (phase bits, carries) get an r*r==r
 	// constraint; wider columns a lookup into the range module of their width.
-	p.addRangeProofConstraints(mod, ctx)
+	p.emitRangeChecks(mod, ctx)
 	//
 	return mod
 }
