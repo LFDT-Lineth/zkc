@@ -134,6 +134,11 @@ func neededRangeWidths[W Word[W]](modules []descriptor.Module[W], field field.Co
 			if !mod.IsNative() && !mod.IsOneLine() {
 				worklist.AddWidth(mod.PcWidth())
 			}
+			// Only seed output registers for native functions
+			if mod.IsNative() {
+				worklist.AddChecked(mod.Outputs()...)
+				continue
+			}
 			// Seed from every checked register.
 			worklist.AddChecked(mod.Registers()...)
 			// Seed from every cast, which is range-checked against its own

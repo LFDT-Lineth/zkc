@@ -341,12 +341,23 @@ func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.Executi
 // (e.g. when testing to check that the constraints fail as they should, etc).
 func (p *BinaryFile[F, W]) Trace(input map[string]bit.Array, cfg vm.TraceConfig,
 ) (output map[string]bit.Array, trace util.Option[trace.LazyTrace[F]], errors []error) {
+	return p.TraceWithRawShardTransform(input, cfg, nil)
+}
+
+// TraceWithRawShardTransform traces the inputs after applying transform to
+// each raw shard, before padding and constraint expansion.
+func (p *BinaryFile[F, W]) TraceWithRawShardTransform(input map[string]bit.Array, cfg vm.TraceConfig,
+	transform func(trace.Shard[F]) (trace.Shard[F], error),
+) (output map[string]bit.Array, trace util.Option[trace.LazyTrace[F]], errors []error) {
 	//
 	var (
 		// Initialise trace builder from configuration
 		builder = vm.NewTraceBuilder[W, F, Tracer[F, W]](cfg,
 			p.ExecutionProgram(), p.TracingProgram(), p.GoGenProgram(), p.AirConstraints())
 	)
+	if transform != nil {
+		builder = builder.WithRawShardTransform(transform)
+	}
 	// Execute machine
 	return builder.BootAndTrace(input)
 }

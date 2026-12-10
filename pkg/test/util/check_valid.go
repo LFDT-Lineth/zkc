@@ -15,7 +15,9 @@ package util
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
@@ -93,6 +95,10 @@ func CheckValid(t *testing.T, zkcfile string, config TestConfig) {
 }
 
 func checkValidInternal(t *testing.T, test TestCase) {
+	if err := validateTraceOverrideSharding(test); err != nil {
+		t.Fatal(err)
+	}
+
 	var p = test.program
 	// Check that serialization preserves the kind of every module.
 	if test.marshal {
@@ -111,7 +117,7 @@ func checkValidInternal(t *testing.T, test TestCase) {
 		}
 	}
 	// Run (fast mode) execution test
-	if test.fastMode {
+	if test.fastMode && len(test.vector.overrides) == 0 {
 		var (
 			execConfig = vm.DEFAULT_EXECUTION_CONFIG
 		)
@@ -140,6 +146,15 @@ func checkValidInternal(t *testing.T, test TestCase) {
 			runConstraintTest(t, p, test.vector, field, traceConfig.WithGoGen(gogen))
 		}
 	}
+}
+
+func validateTraceOverrideSharding(test TestCase) error {
+	if len(test.vector.overrides) > 0 && test.sharding.HasValue() {
+		// TODO: Support shard-aware trace override locations.
+		return fmt.Errorf("trace overrides cannot be used with sharding")
+	}
+
+	return nil
 }
 
 func moduleKind(t *testing.T, mod vm.Module[vm.Uint]) any {
@@ -240,7 +255,10 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		// decode inputs / outputs
 		inputs, _ = vm.FilterInputs(p, test.data)
 		// generate trace
-		traceOutputs, tr, traceErrors = binf.Trace(inputs, traceCfg)
+		traceOutputs, tr, traceErrors = binf.TraceWithRawShardTransform(inputs, traceCfg,
+			func(raw trace.Shard[F]) (trace.Shard[F], error) {
+				return applyTraceOverrides(raw, test.overrides)
+			})
 	)
 	// Check whether a trace was actually generated.
 	if tr.IsEmpty() {
@@ -260,6 +278,14 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 	if test.expected && (!constraintsAccepted || !traceAccepted) {
 		t.Errorf("Trace rejected incorrectly (%s:%d): %v %v %v", test.filename,
 			test.line, failures, traceErrors, checkErrors)
+	} else if !test.expected && len(test.overrides) > 0 {
+		if !traceAccepted {
+			t.Errorf("Corrupted trace expect a valid trace (%s:%d): %v %v %v", test.filename,
+				test.line, failures, traceErrors, checkErrors)
+		} else if constraintsAccepted {
+			t.Errorf("Corrupted trace expect constraints to fail (%s:%d): %v %v",
+				test.filename, test.line, traceErrors, checkErrors)
+		}
 	} else if !test.expected && (traceAccepted || constraintsAccepted) {
 		t.Errorf("Trace accepted incorrectly (%s:%d)", test.filename, test.line)
 	} else if test.expected {
@@ -302,6 +328,124 @@ func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test Tes
 	)
 	// Finally, run the equality check
 	checkShardsMatch(t, test, binf.TracingProgram(), tracedInputs, filteredShard)
+}
+
+func applyTraceOverrides[F field.Element[F]](
+	shard trace.Shard[F],
+	overrides []traceOverride,
+) (trace.Shard[F], error) {
+	if len(overrides) == 0 {
+		return shard, nil
+	}
+
+	modules := shard.Modules().Collect()
+
+	var element F
+
+	modulus := element.Modulus()
+
+	for _, ov := range overrides {
+		var val big.Int
+		if _, ok := val.SetString(ov.Value, 0); !ok {
+			return shard, fmt.Errorf("invalid numeric literal %q in corrupt", ov.Value)
+		}
+
+		if val.Sign() < 0 {
+			return shard, fmt.Errorf("corrupt value must be non-negative, got %q", ov.Value)
+		}
+
+		corrupted := false
+
+		for mid := range modules {
+			mod := modules[mid]
+			if mod.Name() != ov.Module {
+				continue
+			}
+
+			desc := mod.Descriptor()
+
+			var targetCids []uint
+			if cid, ok := desc.ColumnOf(ov.Column); ok {
+				targetCids = []uint{cid}
+			} else {
+				for limb := uint(0); ; limb++ {
+					cid, ok := desc.ColumnOf(fmt.Sprintf("%s'%d", ov.Column, limb))
+					if !ok {
+						break
+					}
+
+					targetCids = append(targetCids, cid)
+				}
+
+				if len(targetCids) == 0 {
+					var names []string
+					for _, c := range desc.Columns {
+						names = append(names, fmt.Sprintf("%s(bw=%v)", c.Name, c.Bitwidth))
+					}
+
+					return shard, fmt.Errorf("module %q has columns [%s], none matching %q",
+						ov.Module, strings.Join(names, ", "), ov.Column)
+				}
+			}
+
+			columns := make([]array.Array[F], mod.Width())
+			for c := range columns {
+				columns[c] = mod.Column(uint(c))
+			}
+
+			remaining := new(big.Int).Set(&val)
+
+			for idx, cid := range targetCids {
+				oldCol := mod.Column(cid)
+				if oldCol == nil {
+					return shard, fmt.Errorf("column %q in module %q has no data",
+						desc.Columns[cid].Name, ov.Module)
+				}
+
+				if ov.Row >= oldCol.Len() {
+					return shard, fmt.Errorf("row %d out of bounds for %s.%s (height %d)",
+						ov.Row, ov.Module, desc.Columns[cid].Name, oldCol.Len())
+				}
+
+				bw := oldCol.BitWidth()
+
+				var limbVal big.Int
+
+				if idx < len(targetCids)-1 {
+					mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), bw), big.NewInt(1))
+					limbVal.And(remaining, mask)
+					remaining.Rsh(remaining, bw)
+				} else {
+					limbVal.Set(remaining)
+				}
+
+				if limbVal.Cmp(modulus) >= 0 {
+					return shard, fmt.Errorf("corrupt value %q produces limb %s for %s.%s, which is not representable in the field",
+						ov.Value, &limbVal, ov.Module, desc.Columns[cid].Name)
+				}
+
+				values := make([]F, oldCol.Len())
+				for r := uint(0); r < oldCol.Len(); r++ {
+					values[r] = oldCol.Get(r)
+				}
+
+				values[ov.Row] = field.BigInt[F](limbVal)
+
+				newBw := max(bw, uint(limbVal.BitLen()))
+				columns[cid] = array.NewStaticArray[F](newBw, values...)
+			}
+
+			modules[mid] = trace.NewModule(desc, columns...)
+			corrupted = true
+		}
+
+		if !corrupted {
+			return shard, fmt.Errorf("could not find column %q (or %s'0...) in module %q",
+				ov.Column, ov.Column, ov.Module)
+		}
+	}
+
+	return trace.NewShard(modules), nil
 }
 
 // runTraceShapeTests checks properties of the generated trace which the

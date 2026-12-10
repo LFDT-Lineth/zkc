@@ -1,0 +1,16 @@
+pub input data(address:u16) -> (word:u16)
+
+#[native]
+fn f(x:u16) -> (y:u16, probe:u16) {
+	y = x
+	probe = x
+}
+
+fn main() {
+	var x:u16 = data[0]
+	var y:u16
+	y, _ = f(x)
+	if (y == 0) {
+		fail
+	}
+}

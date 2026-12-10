@@ -1725,6 +1725,14 @@ func Test_ZkcUnit_RangeCheck_07(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/range_check_07", DEFAULT_UNIT_CONFIG)
 }
 
+func Test_ZkcUnit_RangeCheck_08(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/range_check_08", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_RangeCheck_09(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/range_check_09", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Partial call tests
 // ===================================================================
