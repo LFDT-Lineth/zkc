@@ -78,6 +78,10 @@ type mulStep struct {
 	// carries gives the width of the carry out of each cell, or zero if it has
 	// none.
 	carries []uint
+	// merged identifies each cell which holds nothing but the carry out of the
+	// cell below.  Such a cell needs no instruction of its own: the cell below
+	// writes its carry directly into it.
+	merged []bool
 }
 
 // mulFactor is one piece of the operand of a step, as seen by the planner.
@@ -253,9 +257,9 @@ func searchMultiplication(shape mulShape, constantStep bool) *mulState {
 					}
 					//
 					var (
-						cells   = cutSpans(limbs, cell)
-						carries = layoutCells(state.spans, factors, cells, step.total, shape)
-						key     = cell
+						cells           = cutSpans(limbs, cell)
+						carries, merged = layoutCells(state.spans, factors, cells, step.total, shape)
+						key             = cell
 					)
 					//
 					if carries == nil {
@@ -264,8 +268,8 @@ func searchMultiplication(shape mulShape, constantStep bool) *mulState {
 						key = 0
 					}
 					//
-					nstep.carries = carries
-					cost = cost.add(cellCost(limbs, cell, carries, !last, shape.staticWidth))
+					nstep.carries, nstep.merged = carries, merged
+					cost = cost.add(cellCost(limbs, cell, carries, merged, !last, shape.staticWidth))
 					cost.terms += uint(len(state.spans) * len(factors))
 					//
 					if current, ok := next[key]; !ok || cost.less(current.cost) {
@@ -299,13 +303,15 @@ func searchMultiplication(shape mulShape, constantStep bool) *mulState {
 // layoutCells determines the carries required when multiplying the given
 // pieces by the given factors and writing the result into the given cells.
 // Each carry is given the narrowest width from a small set (so that carries
-// share range checks) which can hold it.  This returns nil if some sum can
-// exceed the bandwidth.
-func layoutCells(pieces []mulSpan, factors []mulFactor, cells []mulSpan, total uint, shape mulShape) []uint {
+// share range checks) which can hold it.  A cell which has no partial products
+// (and no carry out) is nothing but the carry out of the cell below, and is
+// merged with it: that carry takes the width of the cell and is written
+// directly into it.  This returns nil if some sum can exceed the bandwidth.
+func layoutCells(pieces []mulSpan, factors []mulFactor, cells []mulSpan, total uint, shape mulShape,
+) (carries []uint, merged []bool) {
 	var (
-		sums    = make([]big.Int, len(cells))
-		index   = cellIndex(cells, total)
-		carries = make([]uint, len(cells))
+		sums  = make([]big.Int, len(cells))
+		index = cellIndex(cells, total)
 		// largest value of the incoming carry
 		carry big.Int
 		// largest value permitted by the width of the incoming carry
@@ -322,7 +328,7 @@ func layoutCells(pieces []mulSpan, factors []mulFactor, cells []mulSpan, total u
 			)
 			//
 			if !fitsBandwidth(product, shape.bandwidth) {
-				return nil
+				return nil, nil
 			} else if offset < total {
 				var cell = index[offset]
 				//
@@ -331,10 +337,15 @@ func layoutCells(pieces []mulSpan, factors []mulFactor, cells []mulSpan, total u
 			}
 		}
 	}
+	//
+	carries, merged = make([]uint, len(cells)), make([]bool, len(cells))
 	// Thread the carries.
 	for i, cell := range cells {
-		if !fitsBandwidth(new(big.Int).Add(&sums[i], &declared), shape.bandwidth) {
-			return nil
+		// A merged cell is the carry out of the cell below, hence has no sum.
+		if merged[i] {
+			continue
+		} else if !fitsBandwidth(new(big.Int).Add(&sums[i], &declared), shape.bandwidth) {
+			return nil, nil
 		}
 		//
 		carry.Add(&carry, &sums[i])
@@ -345,17 +356,28 @@ func layoutCells(pieces []mulSpan, factors []mulFactor, cells []mulSpan, total u
 			carry.SetUint64(0)
 			continue
 		}
+		// Merge with the cell above when it holds this carry and nothing else:
+		// it has no partial products, it is wide enough for the carry (hence
+		// has no carry out itself), and together the two fit the bandwidth.
+		if next := cells[i+1].width; sums[i+1].Sign() == 0 && uint(carry.BitLen()) <= next &&
+			cell.width+next <= shape.bandwidth {
+			carries[i], merged[i+1] = next, true
+
+			carry.SetUint64(0)
+			//
+			continue
+		}
 		//
 		carries[i] = carryWidth(uint(carry.BitLen()), cell.width, &sums[i+1], shape)
 		//
 		if carries[i] == 0 {
-			return nil
+			return nil, nil
 		}
 		//
 		declared.Set(maxValue(carries[i]))
 	}
 	//
-	return carries
+	return carries, merged
 }
 
 // carryWidth determines the width of a carry which needs at least the given
@@ -443,8 +465,11 @@ func cutCost(limbs []uint, width uint, staticWidth uint) mulCost {
 
 // cellCost determines the cost of the cells and carries of a step.  The cells
 // of an intermediate product are all fresh registers, whilst a cell of the
-// final product which covers a whole target register is that register.
-func cellCost(limbs []uint, width uint, carries []uint, intermediate bool, staticWidth uint) mulCost {
+// final product which covers a whole target register is that register.  A
+// carry written directly into the cell above (see layoutCells) is not a
+// register in its own right.
+func cellCost(limbs []uint, width uint, carries []uint, merged []bool, intermediate bool, staticWidth uint,
+) mulCost {
 	var cost mulCost
 	//
 	if intermediate {
@@ -453,10 +478,12 @@ func cellCost(limbs []uint, width uint, carries []uint, intermediate bool, stati
 		cost = cutCost(limbs, width, staticWidth)
 	}
 	//
-	for _, carry := range carries {
-		if carry != 0 {
-			cost.registers++
+	for i, carry := range carries {
+		if carry == 0 || merged[i+1] {
+			continue
 		}
+		//
+		cost.registers++
 		//
 		if carry > staticWidth {
 			cost.wide++

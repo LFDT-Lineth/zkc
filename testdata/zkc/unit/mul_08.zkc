@@ -1,0 +1,16 @@
+pub input data(key:u8) -> (value:u14)
+
+// no register splitting, but the constant makes the multiplication split
+fn main() {
+    var x:u14 = data[0]
+    var y:u14 = data[1]
+    var z:u14 = 0xFF * x * y
+
+    var expected:u14 = data[2]
+
+    if (z != expected) {
+        fail
+    }
+
+    return
+}

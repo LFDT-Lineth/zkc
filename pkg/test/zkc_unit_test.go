@@ -1786,6 +1786,17 @@ func Test_ZkcUnit_Mul_06(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/mul_06", DEFAULT_UNIT_CONFIG)
 }
 
+// constant * u13 * u13 (not split on the larger fields)
+func Test_ZkcUnit_Mul_07(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_07", DEFAULT_UNIT_CONFIG)
+}
+
+// constant * u14 * u14 (registers not split on KoalaBear, but the constant
+// makes the multiplication exceed the bandwidth)
+func Test_ZkcUnit_Mul_08(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_08", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Test Helpers
 // ===================================================================

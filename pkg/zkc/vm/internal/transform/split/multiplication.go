@@ -73,7 +73,7 @@ func Multiplication[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], ins
 		return loadConstant(alloc, targetLimbs, insn.Constant)
 	} else if len(targetLimbs) == len(insn.Target) && len(sourceLimbs) == len(insn.Source) &&
 		multiplicationFitsBandwidth(alloc, sourceLimbs, insn.Constant, mapping.BandWidth()) {
-		// No register splitting needed: k * a *b fits within the bandwidth.
+		// No register splitting needed: k * a * b fits within the bandwidth of the field.
 		return []Bytecode[W]{bytecode.MulVecConst(targetLimbs, sourceLimbs, insn.Constant, insn.Bitwidth)}
 	}
 	//
@@ -395,6 +395,11 @@ func (p *mulEmitter[W]) multiply(step mulStep, acc mulValue, factors []mulOperan
 	// Sum each cell, threading the carries.
 	for i, reg := range cells.regs {
 		var targets = []RegisterId{reg}
+		// A merged cell was written by the cell below (as its carry).
+		if step.merged[i] {
+			util.Assert(len(terms[i]) == 0, "merged cell has partial products")
+			continue
+		}
 		//
 		if carry.HasValue() {
 			terms[i] = append(terms[i], bytecode.MulAddTerm[W]{
@@ -402,7 +407,10 @@ func (p *mulEmitter[W]) multiply(step mulStep, acc mulValue, factors []mulOperan
 			carry = util.None[RegisterId]()
 		}
 		//
-		if width := step.carries[i]; width != 0 {
+		if width := step.carries[i]; width != 0 && step.merged[i+1] {
+			// The cell above holds nothing but this carry, so write it there.
+			targets = append(targets, cells.regs[i+1])
+		} else if width != 0 {
 			carry = util.Some(p.alloc.AllocateWide("c", width))
 			targets = append(targets, carry.Unwrap())
 		}
@@ -427,7 +435,7 @@ func (p *mulEmitter[W]) multiply(step mulStep, acc mulValue, factors []mulOperan
 			sum.Add(&sum, maxima[n])
 			n++
 		}
-		// TODO: avoid allocating the zero register here.
+		// TODO: https://github.com/LFDT-Lineth/zkc/issues/2143 avoid allocating the zero register here.
 		p.insns = append(p.insns, bytecode.NewMulAdd([]RegisterId{p.alloc.ZeroRegister()}, overflow[:n]))
 		overflow, maxima = overflow[n:], maxima[n:]
 	}
