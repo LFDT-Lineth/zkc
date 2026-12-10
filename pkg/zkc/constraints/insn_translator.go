@@ -114,16 +114,14 @@ func (p *InstructionTranslator[W, F]) translateMul(targets, sources []vm.Registe
 
 // translateMulAdd translates a sum of products "targets = c₀·a₀·b₀ + … + cₙ·aₙ".
 // Equality in the field implies equality over the integers only when neither
-// side can reach the field modulus.  The splitting of multiplications is
-// responsible for ensuring this, and it is checked here (regardless of whether
-// bytecode validation is enabled) since the constraint is otherwise unsound.
+// side can reach the field modulus.
 func (p *InstructionTranslator[W, F]) translateMulAdd(code *vm.BytecodeMulAdd[W], enclosing vm.Module[W],
 	bandwidth uint) Expr[F] {
 	var (
 		lhs = p.WriteAndShiftRegisters(code.Targets...)
 		rhs = make([]Expr[F], len(code.Terms))
 	)
-	//
+	// sanity check that the sum of products does not exceed the field bandwidth
 	checkMulAddBandwidth(code, enclosing, bandwidth)
 	//
 	for i, term := range code.Terms {
@@ -144,7 +142,7 @@ func (p *InstructionTranslator[W, F]) translateMulAdd(code *vm.BytecodeMulAdd[W]
 }
 
 // checkMulAddBandwidth is a asanity check. It panics if either side
-// of a sum of products could exceed the given bandwidth.
+// of a MULADD (sum of products) could exceed the given bandwidth.
 func checkMulAddBandwidth[W vm.Word[W]](code *vm.BytecodeMulAdd[W], enclosing vm.Module[W], bandwidth uint) {
 	var targets uint
 	//

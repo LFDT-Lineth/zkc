@@ -38,11 +38,8 @@ type MulAddTerm[W word.Word[W]] struct {
 //
 // Each term is a constant coefficient multiplied by one or two registers.  The
 // sum is exact (it never wraps), and is destructured across the targets with
-// the least-significant target first.  A sum which does not fit within the
-// combined width of the targets is an error; hence a zero-width target asserts
-// that the sum is zero.  This instruction arises only from splitting a
-// multiplication (see split.Multiplication), where it expresses one column of
-// a long multiplication along with its incoming and outgoing carries.
+// the least-significant target first.
+// A sum which does not fit within the combined width of the targets is an error.
 type MulAdd[W word.Word[W]] struct {
 	// Targets receive the sum, least-significant first.
 	Targets []RegisterId

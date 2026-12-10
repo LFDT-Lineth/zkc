@@ -47,8 +47,7 @@ type VectorInsnTranslator[W vm.Word[W], F field.Element[F]] struct {
 	// oneHot holds the one-hot register groups declared by the vector's
 	// Dispatch bytecodes, used to shorten branch conditions at translation.
 	oneHot []oneHotGroup
-	// bandwidth of the target field (i.e. every value of this many bits is
-	// below its modulus).
+	// bandwidth of the target field
 	bandwidth uint
 }
 

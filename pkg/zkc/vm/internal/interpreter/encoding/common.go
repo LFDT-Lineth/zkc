@@ -281,8 +281,8 @@ const (
 	// TAILCALL_2 instruction: dedicated (narrow-only) encoding of TAILCALL_n
 	// for the common single-argument call, exactly as ENTER_2 is to ENTER_n.
 	TAILCALL_2
-	// MULADD (sum of products with vector target) instruction.  This has no
-	// wide form, since its register operands are always u16.
+	// MULADD (sum of products with vector target) instruction.
+	// Its register identifiers are always encoded as an u16.
 	MULADD
 	//
 	MAX_BYTECODE

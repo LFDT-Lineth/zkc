@@ -567,7 +567,7 @@ type BytecodeArith[W Word[W]] = bytecode.Arith[W]
 // BytecodeFieldArith is a field arithmetic bytecode (target = op(sources) op constant mod P).
 type BytecodeFieldArith[W Word[W]] = bytecode.FieldArith[W]
 
-// BytecodeMulAdd is a sum-of-products bytecode (target vector = sum of coefficient * register products).
+// BytecodeMulAdd is a sum-of-products bytecode (target vector = sum of (coefficient * register products)).
 type BytecodeMulAdd[W Word[W]] = bytecode.MulAdd[W]
 
 // BytecodeMulAddTerm is one term of a sum-of-products bytecode (a coefficient

@@ -473,10 +473,9 @@ func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeV
 	return inner
 }
 
-// emitMulAdd emits `targets = Σ coefficient · Π registers` (executeMulAdd: exact
-// sum of products, then the store decides).  Each term is accumulated into a
-// lo/hi pair, computed modulo 2^128: register splitting guarantees the sum fits
-// the machine bandwidth, so the pair holds it exactly.
+// emitMulAdd emits `targets = Σ (coefficient · Π registers)`.
+// Each term is accumulated into a lo/hi pair, computed modulo 2^128:
+// register splitting guarantees the sum fits the machine bandwidth, so the pair holds it exactly.
 func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[word.Uint]) error {
 	store, err := g.buildStore(fn, x.Targets)
 	if err != nil {
