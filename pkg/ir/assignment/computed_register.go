@@ -66,11 +66,16 @@ func (p *ComputedRegister[F, E]) Bounds(mid sc.ModuleId) util.Bounds {
 	return util.EMPTY_BOUND
 }
 
+// Context implementation for schema.Assignment interface
+func (p *ComputedRegister[F, E]) Context() sc.ModuleId {
+	return p.Module
+}
+
 // Compute the values of columns defined by this assignment. Specifically, this
 // creates a new column which contains the result of evaluating a given
 // expression on each row.
 func (p *ComputedRegister[F, E]) Compute(tr trace.Shard[F], schema sc.Schema[F],
-) ([]array.Array[F], error) {
+) ([]array.Array[F], bool, error) {
 	var (
 		trModule = tr.Module(p.Module)
 		scModule = schema.Module(p.Module)
@@ -90,13 +95,13 @@ func (p *ComputedRegister[F, E]) Compute(tr trace.Shard[F], schema sc.Schema[F],
 		// error check
 		if err != nil {
 			e := fmt.Sprintf("%s for %s", err.Error(), p.Expr.Lisp(false, scModule).String(true))
-			return nil, constraint.NewInternalFailure[F](scModule.Name(), p.Module, i, e)
+			return nil, false, constraint.NewInternalFailure[F](scModule.Name(), p.Module, i, e)
 		}
 		// Write data
 		data = data.Append(val)
 	}
 	// Done
-	return []array.Array[F]{data.Build()}, nil
+	return []array.Array[F]{data.Build()}, false, nil
 }
 
 // Validate performs some simple checks that the given assignment is consistent
@@ -124,8 +129,8 @@ func (p *ComputedRegister[F, E]) RegistersRead() []register.Ref {
 }
 
 // RegistersWritten identifies registers assigned by this assignment.
-func (p *ComputedRegister[F, E]) RegistersWritten() []register.Ref {
-	return []register.Ref{register.NewRef(p.Module, p.Target)}
+func (p *ComputedRegister[F, E]) RegistersWritten() []register.Id {
+	return []register.Id{p.Target}
 }
 
 // Lisp converts this constraint into an S-Expression.

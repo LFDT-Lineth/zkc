@@ -27,6 +27,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/termio"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/constraints"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	xterm "golang.org/x/term"
 )
@@ -398,7 +399,8 @@ func orderModules(stats []moduleStats, order string) {
 }
 
 // typeRank gives the ordering position of each module type: functions first,
-// then native modules, then memories (RAM, ROM, WOM), then static tables last.
+// then native modules, then memories (RAM, ROM, WOM), then static tables, and
+// finally mailboxes last.
 func typeRank(typ string) int {
 	switch typ {
 	case "function":
@@ -413,8 +415,10 @@ func typeRank(typ string) int {
 		return 4
 	case "static":
 		return 5
-	default:
+	case "mailbox":
 		return 6
+	default:
+		return 7
 	}
 }
 
@@ -553,6 +557,8 @@ func summariseAirModule[F field.Element[F]](mod schema.Module[F],
 		} else if strings.HasPrefix(mod.Name(), vm.RANGE_MODULE_PREFIX) {
 			// Recursive range modules are computed during trace expansion.
 			stats.typ = "function"
+		} else if strings.HasPrefix(mod.Name(), constraints.MAILBOX_MODULE_PREFIX) {
+			stats.typ = "mailbox"
 		} else {
 			panic(fmt.Sprintf("AIR module %s has no counterpart in the tracing program", mod.Name()))
 		}
@@ -831,7 +837,7 @@ func renderStatsTable(cols []*statsColumn, stats []moduleStats) {
 // type in the type column.
 func typeTotals(cols []*statsColumn, stats []moduleStats) [][]string {
 	var (
-		order = []string{"function", "native", "RAM", "ROM", "WOM", "static"}
+		order = []string{"function", "native", "RAM", "ROM", "WOM", "static", "mailbox"}
 		rows  [][]string
 	)
 	//

@@ -21,7 +21,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/ir/term"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
-	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/bus"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/lookup"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/vanishing"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
@@ -45,8 +44,8 @@ import (
 //
 // Calls into a global function are the exception: they are placed "on the bus"
 // instead, since caller and callee may reside in different shards (see
-// emitCallBus).  Their send ports are accumulated in buses, rather than being
-// emitted here.
+// translateMailbox).  Their send vectors are accumulated for the local bus of
+// the callee's mailbox, rather than being emitted here.
 //
 // The accessing (source) side is gated on two (potentially combined) conditions:
 //
@@ -65,15 +64,12 @@ func (p *constraintTranslator[W, F]) addLookups(mod *schema.Table[F],
 	pcSelectors []register.Id,
 	ret register.Id) {
 	//
-	var (
-		field   = p.program.Field()
-		modules = p.program.Modules()
-	)
+	var modules = p.program.Modules()
 	//
 	for pc, vec := range fn.Vectors() {
 		// Branch table giving the condition under which each code in this vector
 		// is reached.
-		writeMap, branchTable := vec.BranchTable(field.RegisterWidth)
+		writeMap, branchTable := vec.BranchTable(p.program.Field().RegisterWidth)
 		// One-hot register groups declared by the vector's Dispatch bytecodes,
 		// used to shorten the selector conditions below.
 		oneHot := collectOneHotGroups(vec.Bytecodes, writeMap)
@@ -94,10 +90,13 @@ func (p *constraintTranslator[W, F]) addLookups(mod *schema.Table[F],
 				switch c := entry.code.(type) {
 				case *vm.BytecodeCall[W]:
 					if callee := modules[c.Target].(*vm.Function[W]); callee.Kind().IsGlobal() {
+						var (
+							zero = mod.AddConstant(field.Zero[F]())
+							one  = mod.AddConstant(field.One[F]())
+						)
 						// Global function calls go "on the bus" rather than
 						// using shard-local lookups.
-						p.addSendPort(c.Target,
-							constraint.FilteredVector(ctx, srcSelector, mirc.ToRegisterIds(c.Arguments)...))
+						p.addLocalSendRec(ctx, uint(c.Target), srcSelector, mirc.ToRegisterIds(c.Arguments), one, zero)
 					} else {
 						// Local function calls use shard-local lookups
 						emitCallLookup(mod, ctx, uint(pc), c.Target,
@@ -389,47 +388,6 @@ func emitCallLookup[W vm.Word[W], F field.Element[F]](mod *schema.Table[F], ctx 
 	}
 	//
 	mod.AddConstraints(lookup.NewConstraint[F](handle, []mir.LookupVector{target}, []mir.LookupVector{source}))
-}
-
-// emitCallBus constructs and adds the bus connecting every call site of a
-// global callee (its send ports) to that callee's activation rows (its single
-// receive port).  A bus is used here, rather than a lookup, because a lookup
-// holds shard-locally whereas a bus balances across every shard of a trace.
-// Thus, a call made in one shard can be matched by an activation recorded in
-// another.
-//
-// The receive port is gated on the callee's $ret line, which is 1 on exactly
-// one row of each activation.  Since a global function cannot return, the
-// message consists of the callee's input registers alone; these are constant
-// throughout a frame and, hence, still hold the arguments on the $ret row.
-func (p *constraintTranslator[W, F]) emitCallBus(mod *schema.Table[F],
-	calleeId vm.ModuleId, callee *vm.Function[W]) {
-	//
-	var (
-		// Send ports of every call site, as accumulated whilst translating the
-		// enclosing callers.
-		sends  = p.sendPorts[calleeId]
-		handle = fmt.Sprintf("bus_%s", callee.Name())
-		// $ret is allocated immediately after the callee's registers (see
-		// translateFunction).
-		retId = register.NewId(uint(len(callee.Registers())))
-		// Message: the callee's input registers, which occupy ids
-		// 0..NumInputs().
-		tgtIds = make([]register.Id, callee.NumInputs())
-	)
-	//
-	for i := range tgtIds {
-		tgtIds[i] = register.NewId(uint(i))
-	}
-	// Sanity check every call site agrees with the callee's arity.
-	for _, send := range sends {
-		if send.Len() != uint(len(tgtIds)) {
-			panic(fmt.Sprintf("incorrect number of arguments for call to \"%s\"", callee.Name()))
-		}
-	}
-	//
-	mod.AddConstraints(bus.NewConstraint[F](handle, sends,
-		[]constraint.Vector{constraint.FilteredVector(uint(calleeId), retId, tgtIds...)}))
 }
 
 // emitMemoryLookup constructs and adds a single lookup constraint mapping an

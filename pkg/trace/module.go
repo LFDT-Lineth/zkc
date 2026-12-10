@@ -76,7 +76,8 @@ func (p Module[F]) Expand(col uint, data array.Array[F]) Module[F] {
 	)
 	// Sanity check
 	if columns[col] != nil {
-		panic("cannot expand non-empty column")
+		var col_name = p.descriptor.Columns[col].Name
+		panic(fmt.Sprintf("cannot expand non-empty column \"%s\" in module \"%s\"", col_name, p.descriptor.Name))
 	} else if p.untouched() {
 		// This module has no columns assigned yet (e.g. it is an entirely
 		// computed module, such as a lookup table, which has no natural
