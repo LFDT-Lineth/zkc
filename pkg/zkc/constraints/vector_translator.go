@@ -334,15 +334,6 @@ func containsRegister(ids []vm.RegisterId, reg register.Id) bool {
 	return false
 }
 
-func hasSignedBit[W vm.Word[W]](target []vm.RegisterId, enclosing vm.Module[W]) bool {
-	var (
-		n    = len(target)
-		last = target[n-1]
-	)
-	// Check whether last register is binary or not.
-	return enclosing.Register(last).Bitwidth().UnwrapOr(0) == 1
-}
-
 func bitwidthOf[F field.Element[F]](reg register.Register[F]) uint {
 	if reg.IsNative() {
 		return math.MaxUint

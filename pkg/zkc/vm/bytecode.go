@@ -212,25 +212,19 @@ func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], 
 	return descriptor.NewOutputRegister(name, bitwidth, padding)
 }
 
-// IsSubtractWithBorrow checks whether or not this corresponds with a "subtract with borrow" operation, or not.
-// Checks if the target is wide enough to carry the result's sign.
-func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W],
-	hasSignedBit bool) bool {
+// IsSubtractWithBorrow reports whether this arithmetic instruction is a
+// "subtract with borrow", i.e. the target registers are wide enough to hold the
+// subtraction result including its sign/borrow bit.
+func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W]) bool {
 	var (
 		lhsBitwidth = descriptor.BitwidthOf(env, code.Target...).Unwrap()
 		rhsBitwidth uint
 	)
 	if code.Op == OP_CSUB {
-		// In the case of the last CSUB chunk, its targets are no wider
-		// than the operation width because it has no appended borrow.
-		// This holds for an unsplit single CSUB instruction.
-		isLastChunk := lhsBitwidth <= uint(code.Bitwidth)
-		// When no borrow was appended and targets have a sign bit, the sign bit
-		// is already accounted for. Passing withBitSign=false to CalculateCSubBitwidth
-		// keeps rhsBitwidth equal to the operation, ie target width, so the
-		// lhsBitwidth >= rhsBitwidth test below stays true and the limb is
-		// correctly routed as a subtract-with-borrow.
-		if isLastChunk && hasSignedBit {
+		// When the sign already has a dedicated trailing u1 target, don't count
+		// it again in the width (withBitSign = false); otherwise keep it so an
+		// underflowing final limb is caught. See IsFinalLimbWithDedicatedSignBit.
+		if IsFinalLimbWithDedicatedSignBit(env, code.Target, code.Bitwidth) {
 			rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, false).Unwrap()
 		} else {
 			rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, true).Unwrap()
@@ -250,6 +244,20 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 // which may (in some cases) have fewer bits than the maximum allowed.
 func LimbWidths(maxWidth uint, regWidth uint) []uint {
 	return descriptor.LimbWidths(maxWidth, regWidth)
+}
+
+// HasSignedBit reports whether the last target register is binary (a u1), which
+// is where the sign bit of a subtraction result is materialised.
+func HasSignedBit[W word.Word[W]](env descriptor.RegisterMap[W], targets ...RegisterId) bool {
+	return descriptor.HasSignedBit(env, targets...)
+}
+
+// IsFinalLimbWithDedicatedSignBit reports whether targets describe the final
+// limb of a (possibly split) CSUB whose result sign already occupies a
+// dedicated trailing u1 target register.
+func IsFinalLimbWithDedicatedSignBit[W word.Word[W]](env descriptor.RegisterMap[W], targets []RegisterId,
+	opWidth uint16) bool {
+	return descriptor.IsFinalLimbWithDedicatedSignBit(env, targets, opWidth)
 }
 
 // ============================================================================
