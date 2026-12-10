@@ -548,9 +548,10 @@ func Test_ZkcUnit_Basic_129(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_130(t *testing.T) {
-	// #2007: support implicit sign bit.
+	// gogen execution passes; constraints are disabled pending #2007 (support
+	// implicit sign bit).
 	checkZkcUnit(t, "zkc/unit/basic_130", DEFAULT_UNIT_CONFIG.
-		GoGen(false).Constraints(false))
+		Constraints(false))
 }
 
 // End of CSUB cases
