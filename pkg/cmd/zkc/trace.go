@@ -135,11 +135,8 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 	input := filterInputs(binfile.RawProgram(), ParseInputFile(args[0]))
 	//
 	if preflight {
-		var maybeTrace util.Option[trace.Trace[F]]
 		// Perform preflight tracing
-		outputs, maybeTrace, errors = binfile.PreFlight(input, traceConfig)
-		// Convert shard into lazy trace
-		maybeTr = maybeTrace.Map(trace.Trace[F].ToLazy)
+		outputs, maybeTr, errors = binfile.PreFlight(input, traceConfig)
 	} else {
 		// Always trace (no fast mode).  The raw (row-major) trace is retained for
 		// statistics, since it carries the original register/limb structure.
