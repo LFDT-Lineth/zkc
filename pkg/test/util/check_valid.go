@@ -309,16 +309,20 @@ func runPreFlightTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestV
 	}
 	//
 	var (
-		preflight = optPreflight.Unwrap()
-		trace     = optTrace.Unwrap()
+		preflight, errsPreFlightC = trace.Collect(optPreflight.Unwrap())
+		fullTrace                 = optTrace.Unwrap()
 	)
+	// Sanity check
+	if len(errsPreFlightC) != 0 {
+		failNow(t, errsPreFlightC...)
+	}
 	// Check matching outputs for preflight.
 	checkMatchingOutputs(t, program, out, test)
 	// Restrict shard to ensure fair comparison of just those modules in the
 	// preflight trace.
-	var filteredTrace = filterPreflightTrace(trace)
+	var filteredTrace = filterPreflightTrace(fullTrace)
 	// Finally, run the equality check
-	checkTracesMatch(t, test, binf.TracingProgram(), sortTrace(preflight), sortTrace(filteredTrace))
+	checkTracesMatch(t, test, binf.TracingProgram(), sortTrace(preflight.Unwrap()), sortTrace(filteredTrace))
 }
 
 func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,

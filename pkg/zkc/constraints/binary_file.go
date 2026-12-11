@@ -314,7 +314,7 @@ func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.Executi
 // Therefore, this always generates the full trace of that function --- and
 // nothing else.
 func (p *BinaryFile[F, W]) PreFlight(input map[string]bit.Array, config vm.TraceConfig,
-) (output map[string]bit.Array, data util.Option[trace.Trace[F]], errs []error) {
+) (output map[string]bit.Array, data util.Option[trace.LazyTrace[F]], errs []error) {
 	var (
 		// Initialise trace executor from configuration
 		tracer = machine.NewTracer(

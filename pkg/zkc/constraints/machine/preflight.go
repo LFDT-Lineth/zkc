@@ -25,6 +25,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	tracer "github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
+	log "github.com/sirupsen/logrus"
 )
 
 // BootAndPreflight generates a suitable trace from the given inputs for the
@@ -32,59 +33,35 @@ import (
 // for example, the input is malformed (e.g. is missing expected fields and/or
 // contains unexpected fields).
 func (p Tracer[W, F, E]) BootAndPreflight(inputs map[string]bit.Array) (
-	outputs map[string]bit.Array, tr util.Option[trace.Trace[F]], errors []error) {
+	outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
 	//
 	var (
-		steps     uint64
-		traceable bool
-		stats     = util.NewPerfStats()
-		strategy  = p.config.ShardingStrategy()
-		//
-		recorder = newPreFlightRecorder(p.executionProgram, p.constraints)
-		//
-		handler = func(reset bool, bci *vm.Interpreter[E]) {
-			var fid, _, frame = bci.ExecutingState()
-			// Record bus send (from caller)
-			recorder.recordInteraction(fid, true, frame)
-			// Check for shard boundary
-			if reset {
-				recorder.finaliseShard()
-			}
-			// Record bus receive (to callee)
-			recorder.recordInteraction(fid, false, frame)
-		}
+		shards  []ShardDescriptor
+		futures []trace.Future[F]
 	)
-	// Run preflight using the interpreter (for now)
-	outputs, traceable, steps, errors = preflightWithInterpreter[E, F](p.executionProgram, inputs, strategy, handler)
-	// Handle padding
-	if traceable {
-		var padded = array.Map(recorder.Finalise(), func(_ uint, shard trace.Shard[F]) trace.Shard[F] {
-			return builder.PadPreflight(p.config.PaddingStrategy(), p.constraints, shard)
-		})
-		//
-		tr = util.Some(trace.Trace[F](padded))
-		// Log stats
-		stats.Log(fmt.Sprintf("Preflight execution (%s steps, %d checkpoints, %s cells)",
-			util.HumanCount(steps), len(padded), util.HumanCount(tr.Unwrap().CellCount())))
+	// Determine whether sharding or not
+	if p.config.ShardingStrategy().IsEmpty() {
+		return p.bootAndPreflightUnsharded(inputs)
 	}
-	//
-	return outputs, tr, errors
+	// apply sharding strategy
+	outputs, shards, errors = p.bootAndShard(inputs)
+	// trace checkpoints
+	futures = p.preflightCheckPoints(shards)
+	// Done
+	return outputs, util.Some(trace.NewLazyTrace(futures...)), errors
 }
 
-// Boot the given machine from the inputs, executes it whilst recording the
-// necessary preflight data, and finally extracts any outputs arising.  Two
-// kinds of error can arise during this: (i) a recognised machine failure which
-// is expected under the right circumstances (e.g. executing a fail
-// instruction); (ii) an internal machine failure which is not expected (and
-// signals some kind of bug somewhere).  The preflight data is always returned
-// unless the latter holds.
-func preflightWithInterpreter[W vm.Word[W], F field.Element[F]](pr vm.Program[W], in map[string]bit.Array,
-	sharding util.Option[vm.ShardingStrategy], handler func(bool, *vm.Interpreter[W]),
-) (output map[string]bit.Array, traceable bool, steps uint64, errors []error) {
+func (p Tracer[W, F, E]) bootAndPreflightUnsharded(inputs map[string]bit.Array,
+) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
+	var (
+		traceable bool
+		recorder  = newPreFlightRecorder(p.executionProgram, p.constraints)
+		pr        = p.executionProgram
+	)
 	// Locate the function whose calls are to be checkpointed.
 	for i := range pr.Width() {
 		var ith = pr.Module(uint16(i))
-		if f, ok := ith.(*vm.Function[W]); ok && f.Kind().IsGlobal() {
+		if f, ok := ith.(*vm.Function[E]); ok && f.Kind().IsGlobal() {
 			pr = pr.BreakPoint(uint16(i), 0)
 		}
 	}
@@ -93,51 +70,123 @@ func preflightWithInterpreter[W vm.Word[W], F field.Element[F]](pr vm.Program[W]
 	bci := vm.NewBytecodeInterpreter(pr)
 	// Write a checkpoint as a hex string, one per line.  The counter governs how
 	// frequently this actually fires: it triggers every interval entries of fn.
-	bci.WithBreakpointHandler(createPreflightHandler(sharding, bci, handler))
-	// Run the program
-	output, traceable, steps, errors = vm.BootAndExecute(pr, bci, in, math.MaxUint64)
-	// Done
-	return output, traceable, steps, errors
-}
-
-func createPreflightHandler[W vm.Word[W]](sharding util.Option[vm.ShardingStrategy], bci *vm.Interpreter[W],
-	handler func(bool, *vm.Interpreter[W])) func(_ uint32, entry bool) bool {
-	//
-	if sharding.IsEmpty() {
-		// Non sharding case
-		return func(_ uint32, entry bool) bool {
-			handler(false, bci)
-			// never interrupt
-			return false
+	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
+		var fid, _, frame = bci.ExecutingState()
+		//
+		if entry {
+			// Record bus send (from caller)
+			recorder.recordInteraction(fid, true, frame)
+			// Record bus receive (to callee)
+			recorder.recordInteraction(fid, false, frame)
 		}
-	}
-	// Sharded case
-	return createShardedPreflightHandler(sharding.Unwrap(), bci, handler)
-}
-
-func createShardedPreflightHandler[W vm.Word[W]](strategy vm.ShardingStrategy, bci *vm.Interpreter[W],
-	handler func(bool, *vm.Interpreter[W])) func(_ uint32, entry bool) bool {
-	// record how many checkpoints
-	var clocked = strategy.Clock()
-	//
-	return func(_ uint32, entry bool) bool {
-		// Determine reset line
-		var reset = entry && clocked()
-		// Trigger handler
-		handler(reset, bci)
 		// Don't interrupt
 		return false
+	})
+	// No strategy, therefore trace sequentially
+	outputs, traceable, _, errors = vm.BootAndExecute[E](pr, bci, inputs, math.MaxUint64)
+	// Sanity check whether can continue or not
+	if !traceable {
+		// No, have an unrecoverable error
+		return outputs, util.None[trace.LazyTrace[F]](), errors
 	}
+	// Convert into a future
+	future := func() (util.Option[trace.Shard[F]], []error) {
+		// Get the shard
+		var shard = recorder.finalise()
+		// Perform trace expansion
+		shard = builder.PadPreflight(p.config.PaddingStrategy(), p.constraints, shard)
+		// Repackage
+		return util.Some(shard), nil
+	}
+	// Done
+	return outputs, util.Some(trace.NewLazyTrace(future)), errors
 }
 
-// PreFlightRecorder is used for recording "preflight data".  More specifically,
+func (p Tracer[W, F, E]) preflightCheckPoints(shards []ShardDescriptor) (jobs []trace.Future[F]) {
+	var (
+		futures, _, _ = mapShardDescriptors(shards,
+			func(sid uint, steps uint64, cp vm.CheckPoint) (trace.Future[F], error) {
+				return func() (util.Option[Shard[F]], []error) {
+					// Trace ith shard
+					shardSteps, oshard, errs1 := p.restoreAndPreflight(p.executionProgram, cp, steps)
+					// Sanity check what happened
+					if oshard.IsEmpty() {
+						// Log failure
+						log.Error("[SHARD ", sid, "] preflight failed (", shardSteps, " steps)")
+						return util.None[Shard[F]](), errs1
+					}
+					// Pad preflight trace
+					var shard = builder.PadPreflight(p.config.PaddingStrategy(), p.constraints, oshard.Unwrap())
+					// Log stats
+					log.Debug("[SHARD ", sid, "] preflight execution (", shardSteps, " steps)")
+					// Done
+					return util.Some(shard), errs1
+				}, nil
+			})
+	)
+	//
+	return futures
+}
+
+func (p Tracer[W, F, E]) restoreAndPreflight(pr vm.Program[E], cp vm.CheckPoint, nsteps uint64,
+) (steps uint64, trace util.Option[Shard[F]], errs []error) {
+	var (
+		traceable bool
+		clk       = util.NewCounter(nsteps)
+		recorder  = newPreFlightRecorder(p.executionProgram, p.constraints)
+		booting   = true
+	)
+	// Locate the function whose calls are to be checkpointed.
+	for i := range pr.Width() {
+		var ith = pr.Module(uint16(i))
+		if f, ok := ith.(*vm.Function[E]); ok && f.Kind().IsGlobal() {
+			pr = pr.BreakPoint(uint16(i), 0)
+		}
+	}
+	// Register a breakpoint at both the boot and shard function's entry, and
+	// build an interpreter around this.
+	bci := vm.NewBytecodeInterpreter(pr)
+	// Write a checkpoint as a hex string, one per line.  The counter governs how
+	// frequently this actually fires: it triggers every interval entries of fn.
+	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
+		var fid, _, frame = bci.ExecutingState()
+		//
+		if entry {
+			if !booting {
+				// Record bus send (from caller)
+				recorder.recordInteraction(fid, true, frame)
+			}
+			//
+			if clk.Tick() {
+				// Interrupt
+				return true
+			}
+			// Record bus receive (to callee)
+			recorder.recordInteraction(fid, false, frame)
+			// Reset booting flag
+			booting = false
+		}
+		// Don't interrupt
+		return false
+	})
+	// Run the program
+	steps, traceable, errs = restoreAndExecute(bci, cp, math.MaxUint64)
+	//
+	if !traceable {
+		return steps, util.None[Shard[F]](), errs
+	}
+	// Done
+	return steps, util.Some(recorder.finalise()), errs
+}
+
+// preFlightRecorder is used for recording "preflight data".  More specifically,
 // the set of all messages sent or received on any bus during execution of the
 // entire program.  For example, when a global function is invoked its arguments
 // correspond to a message which is both sent and received on the bus of global
 // function (recall that global functions have no returns).  Other forms of
 // interactions include those required for managing the various forms of
 // supported read/write memory.
-type PreFlightRecorder[W vm.Word[W], F field.Element[F]] struct {
+type preFlightRecorder[W vm.Word[W], F field.Element[F]] struct {
 	program vm.Program[W]
 	// Schema provides low-level info
 	schema sc.Schema[F]
@@ -147,8 +196,6 @@ type PreFlightRecorder[W vm.Word[W], F field.Element[F]] struct {
 	data []trace.ModuleBuilder[W]
 	// Scratch buffer for constructing rows (sized for the widest module).
 	row []W
-	//
-	shards []trace.Shard[F]
 }
 
 // newPreFlightRecorder constructs a new preflight recorder from the given
@@ -156,7 +203,7 @@ type PreFlightRecorder[W vm.Word[W], F field.Element[F]] struct {
 // the underlying program with breakpoints for each global function, thereby
 // allowing their bus interactions to be recorded.
 func newPreFlightRecorder[W vm.Word[W], F field.Element[F]](program vm.Program[W], schema sc.Schema[F],
-) PreFlightRecorder[W, F] {
+) preFlightRecorder[W, F] {
 	var (
 		modules = program.Modules()
 		data    = make([]trace.ModuleBuilder[W], uint(len(modules)))
@@ -180,18 +227,10 @@ func newPreFlightRecorder[W vm.Word[W], F field.Element[F]](program vm.Program[W
 		}
 	}
 	//
-	return PreFlightRecorder[W, F]{program, schema, mboxes, data, make([]W, width), nil}
+	return preFlightRecorder[W, F]{program, schema, mboxes, data, make([]W, width)}
 }
 
-// Finalise recorded preflight data for the target field.
-func (p *PreFlightRecorder[W, F]) Finalise() trace.Trace[F] {
-	// Finalise last shard
-	p.finaliseShard()
-	// Done
-	return trace.Trace[F](p.shards)
-}
-
-func (p *PreFlightRecorder[W, F]) finaliseShard() {
+func (p *preFlightRecorder[W, F]) finalise() trace.Shard[F] {
 	var (
 		field   = p.program.Field()
 		modules = make([]trace.Module[F], p.schema.Width())
@@ -208,14 +247,14 @@ func (p *PreFlightRecorder[W, F]) finaliseShard() {
 		trace.ResetModuleBuilder(&p.data[i])
 	}
 	// append current shard
-	p.shards = append(p.shards, trace.NewShard(modules))
+	return trace.NewShard(modules)
 }
 
 // Record bus interaction for currently executing function.  Each row consists
 // of the timestamps for the function's effects, followed by its arguments.
 // This matches the signature of the function in the tracing program, where
 // the stamps are threaded as additional inputs (see ThreadTimestamps).
-func (p *PreFlightRecorder[W, F]) recordInteraction(fid uint16, call bool, frame []W) {
+func (p *preFlightRecorder[W, F]) recordInteraction(fid uint16, call bool, frame []W) {
 	var (
 		zero  = vm.Const64[W](0)
 		one   = vm.Const64[W](1)
