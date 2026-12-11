@@ -39,6 +39,10 @@ type Allocator[W word.Word[W]] interface {
 	// This is presumed to be a computed register, and automatically assigned a
 	// unique name.  No assignment is included for the allocated register
 	Allocate(prefix string, width util.Option[uint]) RegisterId
+	// AllocateWide allocates a fresh register of the given width which may
+	// exceed the maximum register width.  This is intended for carry lines,
+	// which can be as wide as the bandwidth allows.
+	AllocateWide(prefix string, width uint) RegisterId
 	// AllocateNamed allocates a fresh (computed) register of the given width
 	// bearing exactly the given name.  The caller is responsible for ensuring
 	// the name is unique within the target module.
@@ -101,6 +105,11 @@ func (p *registerAllocator[W]) Allocate(prefix string, width util.Option[uint]) 
 	p.registers = append(p.registers, descriptor.NewComputedRegister(name, width, zero))
 	//
 	return util.Cast[RegisterId](index)
+}
+
+// AllocateWide implementation for the RegisterAllocator interface.
+func (p *registerAllocator[W]) AllocateWide(prefix string, width uint) RegisterId {
+	return p.AllocateNamed(fmt.Sprintf("%s$%d", prefix, len(p.registers)), util.Some(width))
 }
 
 // AllocateNamed implementation for the RegisterAllocator interface

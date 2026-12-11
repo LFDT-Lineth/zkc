@@ -473,6 +473,9 @@ All operands of an arithmetic operator must have the same type. The result type
 equals the operand type. Overflow/underflow results in failure. Division or
 remainder by zero results in failure.
 
+Multiplying by a constant which is zero is a compile-time error, as
+is dividing by one.
+
 The divmod operator `a /% b` produces **two** values — the quotient and the
 remainder — and must therefore be used as the full source of a two-target
 assignment:

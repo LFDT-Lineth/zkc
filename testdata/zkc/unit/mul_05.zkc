@@ -1,0 +1,17 @@
+pub input data(key:u8) -> (value:u256)
+
+// z = a * b * c
+fn main() {
+    var a:u256 = data[0]
+    var b:u256 = data[1]
+    var c:u256 = data[2]
+    var z:u256 = a * b * c
+
+    var expected:u256 = data[3]
+
+    if (z != expected) {
+        fail
+    }
+
+    return
+}

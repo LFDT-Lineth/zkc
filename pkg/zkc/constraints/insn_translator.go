@@ -17,6 +17,7 @@ import (
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/mirc"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/util/dfa"
@@ -109,6 +110,58 @@ func (p *InstructionTranslator[W, F]) translateMul(targets, sources []vm.Registe
 	}
 	//
 	return mirc.Sum(lhs).Equals(mirc.Product(rhs...))
+}
+
+// translateMulAdd translates a sum of products "targets = c₀·a₀·b₀ + … + cₙ·aₙ".
+// Equality in the field implies equality over the integers only when neither
+// side can reach the field modulus.
+func (p *InstructionTranslator[W, F]) translateMulAdd(code *vm.BytecodeMulAdd[W], enclosing vm.Module[W],
+	bandwidth uint) Expr[F] {
+	var (
+		lhs = p.WriteAndShiftRegisters(code.Targets...)
+		rhs = make([]Expr[F], len(code.Terms))
+	)
+	// sanity check that the sum of products does not exceed the field bandwidth
+	checkMulAddBandwidth(code, enclosing, bandwidth)
+	//
+	for i, term := range code.Terms {
+		var factors []Expr[F]
+		// Optimise case where coeff == 1
+		if term.Coefficient.Cmp64(1) != 0 {
+			factors = append(factors, mirc.BigNumber[F](term.Coefficient.BigInt()))
+		}
+		//
+		for _, f := range term.Factors {
+			factors = append(factors, p.ReadRegister(f))
+		}
+		//
+		rhs[i] = mirc.Product(factors...)
+	}
+	//
+	return mirc.Sum(lhs).Equals(mirc.Sum(rhs))
+}
+
+// checkMulAddBandwidth is a asanity check. It panics if either side
+// of a MULADD (sum of products) could exceed the given bandwidth.
+func checkMulAddBandwidth[W vm.Word[W]](code *vm.BytecodeMulAdd[W], enclosing vm.Module[W], bandwidth uint) {
+	var targets uint
+	//
+	for _, target := range code.Targets {
+		var width = enclosing.Register(target).Bitwidth()
+		//
+		util.Assert(width.HasValue(), "sum of products assigns native register in %s", enclosing.Name())
+		//
+		targets += width.Unwrap()
+	}
+	//
+	util.Assert(targets <= bandwidth, "sum of products target (u%d) exceeds field bandwidth (u%d) in %s",
+		targets, bandwidth, enclosing.Name())
+	//
+	bits := code.Bitwidth(enclosing)
+	//
+	util.Assert(bits.HasValue(), "sum of products reads native register in %s", enclosing.Name())
+	util.Assert(bits.Unwrap() <= bandwidth, "sum of products (u%d) exceeds field bandwidth (u%d) in %s",
+		bits.Unwrap(), bandwidth, enclosing.Name())
 }
 
 // translateSub dispatches a subtraction. A subtract-with-borrow that carries a

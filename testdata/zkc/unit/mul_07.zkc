@@ -1,0 +1,16 @@
+pub input data(key:u8) -> (value:u13)
+
+// no - splitting multiplication, with a constant
+fn main() {
+    var x:u13 = data[0]
+    var y:u13 = data[1]
+    var z:u13 = 8 * x * y
+
+    var expected:u13 = data[2]
+
+    if (z != expected) {
+        fail
+    }
+
+    return
+}

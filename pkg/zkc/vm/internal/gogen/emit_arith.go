@@ -473,6 +473,89 @@ func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeV
 	return inner
 }
 
+// emitMulAdd emits `targets = Σ (coefficient · Π registers)`.
+// Each term is accumulated into a lo/hi pair, computed modulo 2^128:
+// register splitting guarantees the sum fits the machine bandwidth, so the pair holds it exactly.
+func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[word.Uint]) error {
+	store, err := g.buildStore(fn, x.Targets)
+	if err != nil {
+		return err
+	} else if store.total > 128 {
+		return fmt.Errorf("gogen: sum of products target wider than 128 bits (unsupported)")
+	}
+
+	var (
+		bound = big.NewInt(0)
+		terms [][]operand
+	)
+
+	for _, t := range x.Terms {
+		konst, err := constOperand(t.Coefficient)
+		if err != nil {
+			return err
+		}
+
+		srcs, err := g.registerOperands(fn, t.Factors)
+		if err != nil {
+			return err
+		}
+
+		factors := srcs
+		if konst.val.Cmp(big.NewInt(1)) != 0 {
+			factors = append([]operand{konst}, srcs...)
+		}
+
+		max := big.NewInt(1)
+		for _, f := range factors {
+			max.Mul(max, f.max)
+		}
+		// A term with a zero factor contributes nothing.
+		if max.Sign() != 0 {
+			terms = append(terms, factors)
+
+			bound.Add(bound, max)
+		}
+	}
+
+	if len(terms) == 0 {
+		return g.storeValue(c, store, exact(big.NewInt(0)))
+	}
+
+	g.usesBits = true
+
+	var inner error
+
+	c.block(func() {
+		c.line("var lo, hi uint64")
+
+		for _, factors := range terms {
+			c.line("{")
+			c.linef("tl, th := %s, uint64(%s)", factors[0].expr, factors[0].hiOr0())
+
+			for i, f := range factors[1:] {
+				c.linef("p%dh, p%dl := bits.Mul64(tl, %s)", i, i, f.expr)
+
+				if f.wide() {
+					c.linef("th = th*%s + tl*%s + p%dh", f.expr, f.hi, i)
+				} else {
+					c.linef("th = th*%s + p%dh", f.expr, i)
+				}
+
+				c.linef("tl = p%dl", i)
+			}
+
+			c.line("var cy uint64")
+			c.line("lo, cy = bits.Add64(lo, tl, 0)")
+			c.line("hi += th + cy")
+			c.line("}")
+		}
+
+		inner = g.storePair(c, store, bound)
+	})
+
+	return inner
+}
+
 // emitDivMod emits DIV / REM / divmod (executeDiv/Rem): a zero divisor fails,
 // otherwise each present target receives the plain Go quotient / remainder.
 func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[word.Uint]) error {

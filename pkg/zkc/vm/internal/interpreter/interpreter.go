@@ -654,6 +654,8 @@ func (p *Interpreter[W]) Execute(steps uint64) (uint64, error) {
 			p.pc, err = p.executeMul_nm(p.pc, bytecodes, pool, frame)
 		case encoding.CSUB_nm:
 			p.pc, err = p.executeCSub_nm(p.pc, bytecodes, pool, frame)
+		case encoding.MULADD:
+			p.pc, err = p.executeMulAdd(p.pc, bytecodes, pool, frame)
 		case encoding.DIVMOD:
 			p.pc, err = p.executeDivMod(p.pc, bytecodes, frame)
 		case encoding.DIVMODC:
@@ -1130,6 +1132,42 @@ func (p *Interpreter[W]) executeMul_nm(pc uint32, codes []uint32, pool []W, stac
 	}
 	//
 	return pc + n, p.storeAcross(pc, p.program.Module(p.fid).Registers(), targets, val, stack)
+}
+
+// executeMulAdd implements MULADD: it sums the products of each term (a pooled
+// coefficient multiplied by one or two registers) and stores the result across
+// a vector target using the same low-limb-first rule as the word machine,
+// reporting an error on overflow.
+func (p *Interpreter[W]) executeMulAdd(pc uint32, codes []uint32, pool []W, stack []W) (uint32, error) {
+	var (
+		targets, terms, n = encoding.DecodeMulAdd(pc, codes)
+		sum               W
+		overflow          bool
+	)
+	//
+	for terms.HasNext() {
+		var (
+			hi    W
+			carry bool
+			val   = pool[terms.Next()]
+		)
+		// Multiply the coefficient by each register of this term.
+		for range 2 {
+			if factor := terms.Next(); factor != encoding.MULADD_NO_FACTOR {
+				hi, val = val.Mul(stack[factor])
+				overflow = overflow || hi.Cmp64(0) != 0
+			}
+		}
+		//
+		sum, carry = sum.Add(val)
+		overflow = overflow || carry
+	}
+	//
+	if overflow {
+		return pc, p.failure("arithmetic overflow")
+	}
+	//
+	return pc + n, p.storeAcross(pc, p.program.Module(p.fid).Registers(), targets, sum, stack)
 }
 
 // executeFieldAdd implements ADDMOD_P: it sums the constant and all sources
