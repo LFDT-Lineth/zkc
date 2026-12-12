@@ -23,7 +23,7 @@ import (
 
 // Shard describes an immutable set of named modules whose data is organised by
 // columns.
-type Shard[F field.Element[F]] struct {
+type Shard[F any] struct {
 	// Holds the set of modules in this trace.  The index of each module in this
 	// array uniquely identifies it, and is referred to as the "module index".
 	modules []Module[F]
@@ -32,6 +32,15 @@ type Shard[F field.Element[F]] struct {
 // NewShard constructs a new shard from a given set of module traces.
 func NewShard[F field.Element[F]](modules []Module[F]) Shard[F] {
 	return Shard[F]{modules}
+}
+
+// CellCount counts the total number of cells in a given sharx
+func (p Shard[F]) CellCount() (count uint) {
+	for _, m := range p.modules {
+		count += m.Height() * m.Width()
+	}
+	//
+	return count
 }
 
 // IsEmpty determines whether or not this shard is completely empty.
@@ -66,6 +75,17 @@ func (p Shard[F]) Modules() iter.Iterator[Module[F]] {
 	it := iter.NewArrayIterator(p.modules)
 	//
 	return iter.NewCastIterator[Module[F], Module[F]](it)
+}
+
+// ToLazy converts a single shard into a lazy trace via a future which simply
+// returns the shard directly.
+func (p Shard[F]) ToLazy() LazyTrace[F] {
+	// Construct future which simply returns the shard we already have.
+	var future = func() (util.Option[Shard[F]], []error) {
+		return util.Some(p), nil
+	}
+	// Done
+	return NewLazyTrace(future)
 }
 
 // Width returns the number of modules in this trace.

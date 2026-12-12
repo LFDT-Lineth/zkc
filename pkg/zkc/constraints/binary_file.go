@@ -18,7 +18,6 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
@@ -30,6 +29,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/typed"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/machine"
 	tracer "github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
@@ -49,7 +49,7 @@ const BINFILE_MINOR_VERSION uint16 = 0
 var ZKC_EXEC [8]byte = [8]byte{'z', 'k', 'c', ' ', 'e', 'x', 'e', 'c'}
 
 // Tracer defines the type used for building traces.
-type Tracer[F field.Element[F], W vm.Word[W]] = tracer.Builder[W, F]
+type Tracer[F field.Element[F], W vm.Word[W]] = tracer.FullTracer[W, F]
 
 // BinaryFile provides two pieces of functionality: (i) a means for serialising
 // and deserialising a set of AIR constraints; (ii) a means for generating a
@@ -294,32 +294,34 @@ func (p *BinaryFile[F, W]) Check(config vm.TraceConfig, trace trace.LazyTrace[F]
 // it simply extracts the outputs at the end.
 func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.ExecutionConfig,
 ) (output map[string]bit.Array, errs []error) {
-	var checkpointing = config.Checkpointing()
-	// TODO: currently, for gogen execution it compiles (and deletes) the gogen
-	// binary every time, which is not optimal.  See #2331
-	if gogen := config.GoGen(); gogen.HasValue() && checkpointing.HasValue() {
-		// TODO: drop gogen program and use execution program directly.  See
-		// #2332
-		// Fast-mode execution via gogen
-		output, _, errs = vm.BootAndCheckpointWithGogen(p.GoGenProgram(), input, checkpointing.Unwrap(), gogen.Unwrap())
-	} else if gogen.HasValue() {
-		// Fast-mode execution via gogen
-		output, _, errs = vm.BootAndExecuteWithGogen(p.GoGenProgram(), input, gogen.Unwrap())
-	} else if checkpointing.HasValue() {
-		// Fast-mode execution via interpreter (with checkpointing)
-		// Boot and execute fast machine
-		output, _, errs = vm.BootAndCheckpoint(p.ExecutionProgram(), input, checkpointing.Unwrap())
-	} else {
-		// Fast-mode execution via interpreter
-		var (
-			program = p.ExecutionProgram()
-			bci     = vm.NewBytecodeInterpreter(program)
-		)
-		// Boot and execute fast machine
-		output, _, errs = vm.BootAndExecute(program, bci, input, math.MaxUint)
-	}
+	var (
+		// Initialise trace executor from configuration
+		executor = machine.NewExecutor(config, p.ExecutionProgram(), p.GoGenProgram)
+	)
+	// Check for checkpointing or just plain execution
+	output, _, errs = executor.BootAndExecute(input)
 	//
 	return output, errs
+}
+
+// PreFlight computes necessary preflight execution data in order to determine
+// the shared randomness necessary for inter-shard bus interactions in the final
+// trace.  The computation produces a "partial shard" which only contains: (i)
+// modules that interact with the bus; (ii) columns in those modules which are
+// used for message sends / receives.
+//
+// NOTE: at this time, only the sharded function results in bus messages.
+// Therefore, this always generates the full trace of that function --- and
+// nothing else.
+func (p *BinaryFile[F, W]) PreFlight(input map[string]bit.Array, config vm.TraceConfig,
+) (output map[string]bit.Array, data util.Option[trace.LazyTrace[F]], errs []error) {
+	var (
+		// Initialise trace executor from configuration
+		tracer = machine.NewTracer(
+			config, p.ExecutionProgram(), p.TracingProgram(), p.GoGenProgram, p.AirConstraints())
+	)
+	//
+	return tracer.BootAndPreflight(input)
 }
 
 // Trace generates a (lazy)) trace from the given inputs for the contraints
@@ -339,16 +341,15 @@ func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.Executi
 // failure of some kind (e.g. it executed the fail instruction, or an arithmetic
 // overflow arose, etc).  In this case, the trace is returned so it can be used
 // (e.g. when testing to check that the constraints fail as they should, etc).
-func (p *BinaryFile[F, W]) Trace(input map[string]bit.Array, cfg vm.TraceConfig,
+func (p *BinaryFile[F, W]) Trace(input map[string]bit.Array, config vm.TraceConfig,
 ) (output map[string]bit.Array, trace util.Option[trace.LazyTrace[F]], errors []error) {
-	//
 	var (
-		// Initialise trace builder from configuration
-		builder = vm.NewTraceBuilder[W, F, Tracer[F, W]](cfg,
-			p.ExecutionProgram(), p.TracingProgram(), p.GoGenProgram(), p.AirConstraints())
+		// Initialise trace executor from configuration
+		tracer = machine.NewTracer(
+			config, p.ExecutionProgram(), p.TracingProgram(), p.GoGenProgram, p.AirConstraints())
 	)
 	// Execute machine
-	return builder.BootAndTrace(input)
+	return tracer.BootAndTrace(input)
 }
 
 // TraceInputs is really a dedicated helper function which can be used to
@@ -366,7 +367,7 @@ func (p *BinaryFile[F, W]) TraceInputs(inputs map[string]bit.Array, cfg vm.Trace
 		errs    []error
 		program = p.TracingProgram()
 		// Construct high-level trace builder
-		tracerBuilder tracer.Builder[W, F]
+		tracerBuilder = tracer.NewFullTracer[W, F](program)
 		// Construct low-level trace builder
 		irTraceBuilder = ir.NewTraceBuilder[F]().
 				WithValidation(false).
@@ -380,8 +381,6 @@ func (p *BinaryFile[F, W]) TraceInputs(inputs map[string]bit.Array, cfg vm.Trace
 	if input, errs = vm.DecodeOptionalInputs(program, inputs); len(errs) != 0 {
 		return trace.Shard[F]{}, errors.Join(errs...)
 	}
-	// Initialise high-level trace builder
-	tracerBuilder = tracerBuilder.Init(program)
 	// Iterate decoded inputs and trace them.
 	for name, contents := range input {
 		var romId, _ = program.HasModule(name)

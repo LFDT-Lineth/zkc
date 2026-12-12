@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 )
@@ -67,4 +68,22 @@ func MapShard[F field.Element[F]](shard Shard[F], f func(uint, uint, array.Array
 	}
 	//
 	return NewShard(modules)
+}
+
+// Collect forces every shard of a lazy trace and combines them into a single
+// (static) trace.
+func Collect[F field.Element[F]](tr LazyTrace[F]) (util.Option[Trace[F]], []error) {
+	var (
+		shards = make([]Shard[F], tr.Len())
+		// Collect all shards into the array
+		errors = tr.Apply(func(id uint, shard Shard[F]) {
+			shards[id] = shard
+		})
+	)
+	//
+	if len(errors) != 0 {
+		return util.None[Trace[F]](), errors
+	}
+	//
+	return util.Some(Trace[F](shards)), nil
 }

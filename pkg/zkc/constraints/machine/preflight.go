@@ -1,0 +1,425 @@
+// Copyright Consensys Incorporated
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+// the License. You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+// an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+package machine
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/LFDT-Lineth/zkc/pkg/ir/builder"
+	sc "github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/trace"
+	"github.com/LFDT-Lineth/zkc/pkg/util"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	tracer "github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/trace"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
+	log "github.com/sirupsen/logrus"
+)
+
+// BootAndPreflight generates a suitable trace from the given inputs for the
+// contraints embodied in this file.  This can return one (or more) errors if,
+// for example, the input is malformed (e.g. is missing expected fields and/or
+// contains unexpected fields).
+func (p Tracer[W, F, E]) BootAndPreflight(inputs map[string]bit.Array) (
+	outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
+	//
+	var (
+		shards  []ShardDescriptor
+		futures []trace.Future[F]
+	)
+	// Determine whether sharding or not
+	if p.config.ShardingStrategy().IsEmpty() {
+		return p.bootAndPreflightUnsharded(inputs)
+	}
+	// apply sharding strategy
+	outputs, shards, errors = p.bootAndShard(inputs)
+	// trace checkpoints
+	futures = p.preflightCheckPoints(shards)
+	// Done
+	return outputs, util.Some(trace.NewLazyTrace(futures...)), errors
+}
+
+func (p Tracer[W, F, E]) bootAndPreflightUnsharded(inputs map[string]bit.Array,
+) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
+	var (
+		traceable bool
+		recorder  = newPreFlightRecorder(p.executionProgram, p.constraints)
+		pr        = p.executionProgram
+	)
+	// Locate the function whose calls are to be checkpointed.
+	for i := range pr.Width() {
+		var ith = pr.Module(uint16(i))
+		if f, ok := ith.(*vm.Function[E]); ok && f.Kind().IsGlobal() {
+			pr = pr.BreakPoint(uint16(i), 0)
+		}
+	}
+	// Register a breakpoint at both the boot and shard function's entry, and
+	// build an interpreter around this.
+	bci := vm.NewBytecodeInterpreter(pr)
+	// Write a checkpoint as a hex string, one per line.  The counter governs how
+	// frequently this actually fires: it triggers every interval entries of fn.
+	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
+		var fid, _, frame = bci.ExecutingState()
+		//
+		if entry {
+			// Record bus send (from caller)
+			recorder.recordInteraction(fid, true, frame)
+			// Record bus receive (to callee)
+			recorder.recordInteraction(fid, false, frame)
+		}
+		// Don't interrupt
+		return false
+	})
+	// No strategy, therefore trace sequentially
+	outputs, traceable, _, errors = vm.BootAndExecute[E](pr, bci, inputs, math.MaxUint64)
+	// Sanity check whether can continue or not
+	if !traceable {
+		// No, have an unrecoverable error
+		return outputs, util.None[trace.LazyTrace[F]](), errors
+	}
+	// Convert into a future
+	future := func() (util.Option[trace.Shard[F]], []error) {
+		// Get the shard
+		var shard = recorder.finalise()
+		// Perform trace expansion
+		shard = builder.PadPreflight(p.config.PaddingStrategy(), p.constraints, shard)
+		// Repackage
+		return util.Some(shard), nil
+	}
+	// Done
+	return outputs, util.Some(trace.NewLazyTrace(future)), errors
+}
+
+func (p Tracer[W, F, E]) preflightCheckPoints(shards []ShardDescriptor) (jobs []trace.Future[F]) {
+	var (
+		futures, _, _ = mapShardDescriptors(shards,
+			func(sid uint, steps uint64, cp vm.CheckPoint) (trace.Future[F], error) {
+				return func() (util.Option[Shard[F]], []error) {
+					// Trace ith shard
+					shardSteps, oshard, errs1 := p.restoreAndPreflight(p.executionProgram, cp, steps)
+					// Sanity check what happened
+					if oshard.IsEmpty() {
+						// Log failure
+						log.Error("[SHARD ", sid, "] preflight failed (", shardSteps, " steps)")
+						return util.None[Shard[F]](), errs1
+					}
+					// Pad preflight trace
+					var shard = builder.PadPreflight(p.config.PaddingStrategy(), p.constraints, oshard.Unwrap())
+					// Log stats
+					log.Debug("[SHARD ", sid, "] preflight execution (", shardSteps, " steps)")
+					// Done
+					return util.Some(shard), errs1
+				}, nil
+			})
+	)
+	//
+	return futures
+}
+
+func (p Tracer[W, F, E]) restoreAndPreflight(pr vm.Program[E], cp vm.CheckPoint, nsteps uint64,
+) (steps uint64, trace util.Option[Shard[F]], errs []error) {
+	var (
+		traceable bool
+		clk       = util.NewCounter(nsteps)
+		recorder  = newPreFlightRecorder(p.executionProgram, p.constraints)
+		booting   = true
+	)
+	// Locate the function whose calls are to be checkpointed.
+	for i := range pr.Width() {
+		var ith = pr.Module(uint16(i))
+		if f, ok := ith.(*vm.Function[E]); ok && f.Kind().IsGlobal() {
+			pr = pr.BreakPoint(uint16(i), 0)
+		}
+	}
+	// Register a breakpoint at both the boot and shard function's entry, and
+	// build an interpreter around this.
+	bci := vm.NewBytecodeInterpreter(pr)
+	// Write a checkpoint as a hex string, one per line.  The counter governs how
+	// frequently this actually fires: it triggers every interval entries of fn.
+	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
+		var fid, _, frame = bci.ExecutingState()
+		//
+		if entry {
+			if !booting {
+				// Record bus send (from caller)
+				recorder.recordInteraction(fid, true, frame)
+			}
+			//
+			if clk.Tick() {
+				// Interrupt
+				return true
+			}
+			// Record bus receive (to callee)
+			recorder.recordInteraction(fid, false, frame)
+			// Reset booting flag
+			booting = false
+		}
+		// Don't interrupt
+		return false
+	})
+	// Run the program
+	steps, traceable, errs = restoreAndExecute(bci, cp, math.MaxUint64)
+	//
+	if !traceable {
+		return steps, util.None[Shard[F]](), errs
+	}
+	// Done
+	return steps, util.Some(recorder.finalise()), errs
+}
+
+// preFlightRecorder is used for recording "preflight data".  More specifically,
+// the set of all messages sent or received on any bus during execution of the
+// entire program.  For example, when a global function is invoked its arguments
+// correspond to a message which is both sent and received on the bus of global
+// function (recall that global functions have no returns).  Other forms of
+// interactions include those required for managing the various forms of
+// supported read/write memory.
+type preFlightRecorder[W vm.Word[W], F field.Element[F]] struct {
+	program vm.Program[W]
+	// Schema provides low-level info
+	schema sc.Schema[F]
+	// Mapping of program modules to mailboxes
+	mboxes []uint16
+	// Accumulated preflight data
+	data []trace.ModuleBuilder[W]
+	// Scratch buffer for constructing rows (sized for the widest module).
+	row []W
+}
+
+// newPreFlightRecorder constructs a new preflight recorder from the given
+// program.  This constructs an appropriate bytecode interpreter for executing
+// the underlying program with breakpoints for each global function, thereby
+// allowing their bus interactions to be recorded.
+func newPreFlightRecorder[W vm.Word[W], F field.Element[F]](program vm.Program[W], schema sc.Schema[F],
+) preFlightRecorder[W, F] {
+	var (
+		modules = program.Modules()
+		data    = make([]trace.ModuleBuilder[W], uint(len(modules)))
+		width   uint
+		mboxes  = make([]uint16, schema.Width())
+	)
+	// Configure breakpoints for all global functions (since only these have bus
+	// interactions).
+	for mid, m := range modules {
+		if f, ok := m.(*vm.Function[W]); ok && f.Kind().IsGlobal() {
+			var (
+				fid            = util.Cast[uint16](mid)
+				mboxId, mboxOk = schema.HasModule(ToMailboxName(f.Name()))
+			)
+			//
+			util.Assert(mboxOk, "global function \"%s\" missing mailbox", f.Name())
+			//
+			data[fid] = *trace.InitModuleBuilder[W](toMailboxDescriptor(f))
+			mboxes[fid] = util.Cast[uint16](mboxId)
+			width = max(width, data[fid].Width())
+		}
+	}
+	//
+	return preFlightRecorder[W, F]{program, schema, mboxes, data, make([]W, width)}
+}
+
+func (p *preFlightRecorder[W, F]) finalise() trace.Shard[F] {
+	var (
+		field   = p.program.Field()
+		modules = make([]trace.Module[F], p.schema.Width())
+		tmp     F
+	)
+	// Sanity check
+	util.Assert(field.Modulus().Cmp(tmp.Modulus()) == 0, "mismatched field element and config")
+	//
+	for i, m := range p.data {
+		var mbox = p.mboxes[i]
+		// Convert ith module
+		modules[mbox] = convertModule[W, F](field, m.Build())
+		// Reset module
+		trace.ResetModuleBuilder(&p.data[i])
+	}
+	// append current shard
+	return trace.NewShard(modules)
+}
+
+// Record bus interaction for currently executing function.  Each row consists
+// of the timestamps for the function's effects, followed by its arguments.
+// This matches the signature of the function in the tracing program, where
+// the stamps are threaded as additional inputs (see ThreadTimestamps).
+func (p *preFlightRecorder[W, F]) recordInteraction(fid uint16, call bool, frame []W) {
+	var (
+		zero  = vm.Const64[W](0)
+		one   = vm.Const64[W](1)
+		width = p.data[fid].Width()
+		// Extract state from the interpreter
+		row = p.row[:width]
+		// send line
+		send = width - 3
+		// receive line
+		recv = width - 2
+		// return line
+		ret = width - 1
+	)
+	// Copy everything upto send line
+	copy(p.row, frame)
+	// function call corresponds to send
+	if call {
+		row[send] = one
+		row[recv] = zero
+	} else {
+		row[send] = zero
+		row[recv] = one
+	}
+	// Return line always high in non-padding region
+	row[ret] = one
+	// Append data row
+	p.data[fid].Append(row...)
+}
+
+// Construct the module descriptor for a given global function, consisting of
+// a stamp column for each memory in its effects followed by its signature.
+// This matches the layout of the function's inputs after timestamp threading.
+func toMailboxDescriptor[W vm.Word[W]](f *vm.Function[W]) trace.ModuleDescriptor {
+	var (
+		u1 = util.Some[uint](1)
+		//
+		signatureWidth = f.NumInputOutputs()
+		// mailbox name
+		name = ToMailboxName(f.Name())
+		// Convert registers which make up the signature of this function into
+		// column descriptors.
+		columns = array.Map(f.Registers()[:signatureWidth], func(_ uint, r vm.Register[W]) trace.ColumnDescriptor {
+			return trace.NewColumnDescriptor(r.Name(), r.Bitwidth())
+		})
+	)
+	//
+	columns = append(columns, trace.NewColumnDescriptor(tracer.SEND_NAME, u1))
+	columns = append(columns, trace.NewColumnDescriptor(tracer.RECV_NAME, u1))
+	columns = append(columns, trace.NewColumnDescriptor(tracer.RET_NAME, u1))
+	//
+	return trace.NewModuleDescriptor(name, columns)
+}
+
+func convertModule[W vm.Word[W], F Element[F]](field field.Config, mod trace.Module[W]) trace.Module[F] {
+	var (
+		columns []trace.ColumnDescriptor
+		data    []array.Array[F]
+	)
+	//
+	for i, col := range mod.Descriptor().Columns {
+		var (
+			nCols = splitColumnDescriptor(field, col)
+			nData = splitColumnData[W, F](nCols, mod.Column(uint(i)))
+		)
+		// Reverse in place so as to ensure that most-significant limb comes first.
+		array.ReverseInPlace(nCols)
+		array.ReverseInPlace(nData)
+		//
+		columns = append(columns, nCols...)
+		data = append(data, nData...)
+	}
+	//
+	return trace.NewModule(trace.NewModuleDescriptor(mod.Name(), columns), data...)
+}
+
+// Split given column descriptor into limb descriptors organised with the least
+// significant limb coming first.
+func splitColumnDescriptor(field field.Config, desc trace.ColumnDescriptor) []trace.ColumnDescriptor {
+	var limbWidths []uint
+	// Handle native field case first
+	if desc.Bitwidth.IsEmpty() {
+		return []trace.ColumnDescriptor{desc}
+	}
+	// Apply splitting algorithm
+	limbWidths = vm.LimbWidths(field.RegisterWidth, desc.Bitwidth.Unwrap())
+	// Reconstruct descriptors
+	if len(limbWidths) <= 1 {
+		// NOTE: to be consistent with register splitting elsewhere, naming of
+		// limbs only uses the extended notation (e.g. "X'1") when there is more
+		// than one limb.  This includes zero-width columns, which have no limbs.
+		return []trace.ColumnDescriptor{desc}
+	}
+	//
+	return array.Map(limbWidths, func(i uint, bitwidth uint) trace.ColumnDescriptor {
+		var name = fmt.Sprintf("%s'%d", desc.Name, i)
+		//
+		return trace.NewColumnDescriptor(name, util.Some(bitwidth))
+	})
+}
+
+// Split given data according to the given column descriptors (which are
+// organised in with the least significant limb coming first).  A native column
+// (i.e. one without a bitwidth) is never split, hence is converted directly.
+func splitColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, data array.Array[W]) []array.Array[F] {
+	var native = len(cols) == 1 && cols[0].Bitwidth.IsEmpty()
+	// Determine whether native or non-native case.
+	if native {
+		return splitNativeColumnData[W, F](data)
+	}
+	//
+	return splitFixedColumnData[W, F](cols, data)
+}
+
+// Convert native column data directly into a single column of field elements.
+func splitNativeColumnData[W vm.Word[W], F Element[F]](data array.Array[W]) []array.Array[F] {
+	var (
+		limb = array.Alloc[F](math.MaxUint)
+	)
+	// Convert each row directly
+	for row := range data.Len() {
+		limb.Append(wordToElement[W, F](data.Get(row)))
+	}
+	//
+	return []array.Array[F]{limb.Build()}
+}
+
+// Split fixed-width column data into limbs, with the least significant limb
+// first.
+func splitFixedColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, arr array.Array[W],
+) []array.Array[F] {
+	var (
+		limbs  = make([]array.MutArray[F], len(cols))
+		result = make([]array.Array[F], len(cols))
+	)
+	// Allocate limb arrays
+	for i, col := range cols {
+		limbs[i] = array.Alloc[F](col.Bitwidth.Unwrap())
+	}
+	// Convert over all data
+	for row := range arr.Len() {
+		var value = arr.Get(row)
+		//
+		for i, limb := range limbs {
+			var width = cols[i].Bitwidth.Unwrap()
+			limb.Append(wordToElement[W, F](value.Slice(width)))
+			value = value.Shr64(uint64(width))
+		}
+	}
+	// Finalise limb arrays
+	for i, limb := range limbs {
+		result[i] = limb.Build()
+	}
+	//
+	return result
+}
+
+// Convert a word into a field element, assuming its value is below the field
+// modulus.  Values which fit within 64 bits avoid the (allocating) byte
+// conversion.
+func wordToElement[W vm.Word[W], F Element[F]](value W) F {
+	var element F
+	//
+	if value.FitsWithin(64) {
+		return element.SetUint64(value.Uint64())
+	}
+	//
+	return element.SetBytes(value.Bytes())
+}

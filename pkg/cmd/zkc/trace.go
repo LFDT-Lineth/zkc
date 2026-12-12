@@ -87,6 +87,8 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 		inspect = GetFlag(cmd, "inspect")
 		// extract sharding config
 		sharding = GetString(cmd, "sharding")
+		// extract preflight toggle
+		preflight = GetFlag(cmd, "preflight")
 		//
 		includes = GetStringArray(cmd, "include")
 		// create fresh gogen manager
@@ -98,6 +100,8 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 		//
 		tr      trace.LazyTrace[F]
 		outputs map[string]bit.Array
+		errors  []error
+		maybeTr util.Option[trace.LazyTrace[F]]
 	)
 	// Ensure resources held by executor released.
 	defer release()
@@ -129,9 +133,15 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 	// =====================================================
 	// Parse and filter input file
 	input := filterInputs(binfile.RawProgram(), ParseInputFile(args[0]))
-	// Always trace (no fast mode).  The raw (row-major) trace is retained for
-	// statistics, since it carries the original register/limb structure.
-	outputs, maybeTr, errors := binfile.Trace(input, traceConfig)
+	//
+	if preflight {
+		// Perform preflight tracing
+		outputs, maybeTr, errors = binfile.PreFlight(input, traceConfig)
+	} else {
+		// Always trace (no fast mode).  The raw (row-major) trace is retained for
+		// statistics, since it carries the original register/limb structure.
+		outputs, maybeTr, errors = binfile.Trace(input, traceConfig)
+	}
 	//
 	if maybeTr.IsEmpty() {
 		handleErrors(errors)
@@ -140,6 +150,7 @@ func runTraceCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args []st
 	tr = maybeTr.Unwrap().
 		// Configure parallelism
 		WithParallelism(traceConfig.Parallelism())
+
 	// =====================================================
 	// Generate output
 	// =====================================================
@@ -285,6 +296,7 @@ func init() {
 		fmt.Sprintf("specify information to include in module summaries: %s", moduleSummariserOptions[koalabear.Element]()))
 	traceCmd.Flags().BoolP("print", "p", false, "print the generated trace")
 	traceCmd.Flags().Bool("sequential", false, "force sequential tracing")
+	traceCmd.Flags().Bool("preflight", false, "trace preflight data only")
 	traceCmd.Flags().Bool("inspect", false, "open the generated trace in the interactive inspector")
 	rootCmd.AddCommand(traceCmd)
 	// Enforce gogen only usable with sharding (for now).

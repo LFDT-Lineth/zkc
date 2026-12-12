@@ -15,9 +15,12 @@ package util
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 
 	cmd_util "github.com/LFDT-Lineth/zkc/pkg/cmd/zkc"
+	"github.com/LFDT-Lineth/zkc/pkg/trace"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/bls12_377"
@@ -287,4 +290,99 @@ func findSpuriousEntry(prog vm.Program[vm.Uint], vector TestVector) string {
 	// Should be unreachable since caller guarantees there is at least one
 	// spurious entry.
 	panic("unreachable")
+}
+
+// Check whether the given program contains at least one global function, as the
+// preflight check only makes sense in such cases.
+func preflightEnabled(p vm.Program[vm.Uint]) bool {
+	for _, m := range p.Modules() {
+		if m.IsFunction() {
+			var f = m.(*vm.Function[vm.Uint])
+			//
+			if f.Kind().IsGlobal() {
+				return true
+			}
+		}
+	}
+	//
+	return false
+}
+
+// Filter a given trace to retain only those modules relevant for the preflight trace.
+func filterPreflightTrace[F field.Element[F]](tr trace.Trace[F]) trace.Trace[F] {
+	var shards = make([]trace.Shard[F], len(tr))
+	//
+	for i, shard := range tr {
+		// Filter out everything which is not a mailbox
+		shards[i] = trace.FilterShard(shard, func(mid uint) bool {
+			return constraints.IsMailboxName(shard.Module(mid).Name())
+		})
+	}
+	//
+	return trace.Trace[F](shards)
+}
+
+// Sort the rows of every module in a given trace lexicographically (i.e. by
+// column 0, then column 1, etc).  This puts traces into a canonical form, such
+// that two traces whose modules hold the same rows (but in a different order)
+// become identical.
+func sortTrace[F field.Element[F]](tr trace.Trace[F]) trace.Trace[F] {
+	var shards = make([]trace.Shard[F], len(tr))
+	//
+	for i, shard := range tr {
+		var modules = shard.Modules().Collect()
+		//
+		for mid, mod := range modules {
+			modules[mid] = sortModule(mod)
+		}
+		//
+		shards[i] = trace.NewShard(modules)
+	}
+	//
+	return trace.Trace[F](shards)
+}
+
+// Sort the rows of a given module lexicographically.  Modules without any rows
+// (e.g. those which were filtered out) are returned as is.
+func sortModule[F field.Element[F]](mod trace.Module[F]) trace.Module[F] {
+	if mod.Height() == 0 {
+		return mod
+	}
+	//
+	var (
+		width   = mod.Width()
+		rows    = make([]uint, mod.Height())
+		columns = make([]array.Array[F], width)
+	)
+	// Start from the identity permutation
+	for i := range rows {
+		rows[i] = uint(i)
+	}
+	// Sort row indices, rather than the rows themselves.
+	slices.SortFunc(rows, func(l, r uint) int {
+		for i := range width {
+			// Unassigned columns do not affect the ordering
+			if col := mod.Column(i); col != nil {
+				if c := col.Get(l).Cmp(col.Get(r)); c != 0 {
+					return c
+				}
+			}
+		}
+		//
+		return 0
+	})
+	// Apply permutation to each (assigned) column
+	for i := range width {
+		if col := mod.Column(i); col != nil {
+			var ncol = array.Alloc[F](col.BitWidth())
+			//
+			for _, row := range rows {
+				ncol = ncol.Append(col.Get(row))
+			}
+			//
+			columns[i] = ncol.Build()
+		}
+	}
+	//
+	return trace.NewModule(mod.Descriptor(), columns...)
 }

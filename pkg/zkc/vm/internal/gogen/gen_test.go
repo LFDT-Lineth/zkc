@@ -34,6 +34,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/gogen"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/interpreter"
 )
 
 // tutorialSrc mirrors pkg/zkc/tutorial: branchless u16 arithmetic with single
@@ -988,21 +989,12 @@ func referenceRun(t *testing.T, p vm.Program[vm.Uint], in map[string]bit.Array) 
 // referenceExec is as referenceRun, but returns the error arising (if any).
 func referenceExec[W vm.Word[W]](t *testing.T, p vm.Program[W], in map[string]bit.Array) (map[string]bit.Array, error) {
 	t.Helper()
-
+	//
 	var (
-		interpreter  = vm.NewBytecodeInterpreter(p)
-		inputs, errs = vm.DecodeInputs(p, in)
-		output       map[string]bit.Array
+		interpreter = interpreter.New(p, false)
+		//
+		output, _, _, errs = vm.BootAndExecute(p, interpreter, in, 1<<20)
 	)
-	if len(errs) > 0 {
-		t.Fatalf("decode inputs: %v", errs)
-	} else if err := interpreter.Boot("main", inputs); err != nil {
-		return nil, err
-	} else if _, err = vm.ExecuteAll(interpreter, 1<<20); err != nil {
-		return nil, err
-	}
-	// Encode outputs accordingly
-	output, errs = vm.EncodeOutputs(p, interpreter.Outputs())
 	// Done
 	return output, errors.Join(errs...)
 }

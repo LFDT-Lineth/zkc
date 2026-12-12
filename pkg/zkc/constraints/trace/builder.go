@@ -35,12 +35,12 @@ type (
 const (
 	// PC_NAME gives the name used for the program counter in traces.
 	PC_NAME = "$pc"
-	// RET_NAME gives the name used for the return line in traces.
-	RET_NAME = "$ret"
 	// SEND_NAME gives the name used for the send line in mailbox traces.
 	SEND_NAME = "$send"
 	// RECV_NAME gives the name used for the receive line in mailbox traces.
 	RECV_NAME = "$recv"
+	// RET_NAME gives the name used for the return line in traces.
+	RET_NAME = "$ret"
 	// IS_PC_PREFIX gives the prefix used for the one-hot program counter
 	// selector lines in traces.  A selector for PC value v is named
 	// "$is_pc_<v>".
@@ -106,12 +106,12 @@ func toTraceRegister[W Word[W]](_ uint, reg vm.Register[W]) trace.ColumnDescript
 	return trace.NewColumnDescriptor(reg.Name(), reg.Bitwidth())
 }
 
-// Builder for post-processing recorded state for a given module.  For
+// FullTracer for post-processing recorded state for a given module.  For
 // memories, this means transcribing the state into a suitable trace format with
 // auxiliary registers as required (e.g. for selector bits, etc).  For
 // functions, this means transcribing each state generated for the function
 // during execution.
-type Builder[W Word[W], F Element[F]] struct {
+type FullTracer[W Word[W], F Element[F]] struct {
 	descriptors []vm.Module[W]
 	// set of modules actively being traced
 	modules []*trace.ModuleBuilder[F]
@@ -119,8 +119,8 @@ type Builder[W Word[W], F Element[F]] struct {
 	scratch []F
 }
 
-// Init initialises a new trace builder from a given program.
-func (p Builder[W, F]) Init(program vm.Program[W]) Builder[W, F] {
+// NewFullTracer initialises a new trace builder from a given program.
+func NewFullTracer[W Word[W], F Element[F]](program vm.Program[W]) FullTracer[W, F] {
 	var (
 		maxWidth uint
 		//
@@ -144,11 +144,11 @@ func (p Builder[W, F]) Init(program vm.Program[W]) Builder[W, F] {
 		maxWidth = max(maxWidth, modules[i].Width())
 	}
 	// allocate scratch memory
-	return Builder[W, F]{program.Modules(), modules, make([]F, maxWidth)}
+	return FullTracer[W, F]{program.Modules(), modules, make([]F, maxWidth)}
 }
 
 // Build implementation for TraceBuilder interface.
-func (p Builder[W, F]) Build() trace.Shard[F] {
+func (p FullTracer[W, F]) Build() trace.Shard[F] {
 	var tr = trace.NewShard(array.Map(p.modules, func(_ uint, b *trace.ModuleBuilder[F]) trace.Module[F] {
 		return b.Build()
 	}))
@@ -157,7 +157,7 @@ func (p Builder[W, F]) Build() trace.Shard[F] {
 }
 
 // TraceFunctionLine implementation for the vm.TraceBuilder interface.
-func (p Builder[W, F]) TraceFunctionLine(state vm.State[W]) {
+func (p FullTracer[W, F]) TraceFunctionLine(state vm.State[W]) {
 	var (
 		mod = p.modules[state.Fid()]
 		f   = p.descriptors[state.Fid()].(*vm.Function[W])
@@ -173,7 +173,7 @@ func (p Builder[W, F]) TraceFunctionLine(state vm.State[W]) {
 }
 
 // TraceMemory implementation for the vm.TraceBuilder interface.
-func (p Builder[W, F]) TraceMemory(mid uint16, m vm.RuntimeMemory[W], field field.Config) {
+func (p FullTracer[W, F]) TraceMemory(mid uint16, m vm.RuntimeMemory[W], field field.Config) {
 	var module = p.modules[mid]
 	//
 	switch m.Descriptor().Kind() {
