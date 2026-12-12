@@ -26,7 +26,7 @@ func Arith[W word.Word[W]](p bytecode.Arith[W], env Environment[W]) []uint32 {
 	var (
 		n             = len(p.Source)
 		m             = len(p.Target)
-		cz            = bytecode.IsUnusedConstant(p.Op, p.Constant)
+		cz            = bytecode.IsUnusedConstant(p.Op, p.Constant, p.Bitwidth)
 		constIsUint16 = p.Constant.Cmp64(0x1_0000) < 0
 	)
 	//
@@ -381,12 +381,12 @@ func DecodeMove_1s1(pc uint32, codes []uint32) (rs, rd uint16, n uint32) {
 // encodeArith_vec encodes the general (multi-target, multi-source) vectored form
 // of an arithmetic instruction (ADD_nm/SUB_nm/MUL_nm).
 func encodeArith_vec[W word.Word[W]](aop bytecode.Operation, targets []RegisterId, sources []RegisterId,
-	constant W, operandWidth uint16, env Environment[W]) []uint32 {
+	constant W, op_width uint16, env Environment[W]) []uint32 {
 	var (
 		// determine total bitwidth of lhs
 		lhs_bitwidth = descriptor.BitwidthOf(env.RegisterMap(), targets...).Unwrap()
 		// determine bitwidth required for rhs
-		rhs_bitwidth = calculateArithBitwidth(aop, sources, constant, operandWidth, env.RegisterMap())
+		rhs_bitwidth = calculateArithBitwidth(aop, targets, sources, constant, op_width, env.RegisterMap())
 		// determine overall bitwidth
 		bitwidth = max(lhs_bitwidth, rhs_bitwidth)
 	)
@@ -457,8 +457,11 @@ func DecodeArith_nm[W word.Word[W]](pc uint32, codes []uint32, pool []W) (
 	return targets, sources, constant, bw, n
 }
 
-func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, sources []RegisterId, constant W,
-	operandWidth uint16, env descriptor.RegisterMap[W]) uint {
+// calculateArithBitwidth returns the minimal bitwidth required to hold the
+// right-hand side of an arithmetic instruction, given its targets (needed to
+// classify a CSUB's final limb), sources, constant and operation width.
+func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, targets,
+	sources []RegisterId, constant W, op_width uint16, env descriptor.RegisterMap[W]) uint {
 	//
 	var bitwidth util.Option[uint]
 	//
@@ -468,7 +471,14 @@ func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, sources []Re
 	case bytecode.OP_SUB:
 		bitwidth = descriptor.CalculateSubBitwidth(sources, constant, env)
 	case bytecode.OP_CSUB:
-		bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, operandWidth, env)
+		// When the sign already has a dedicated trailing u1 target, don't count
+		// it again in the width (withBitSign = false); otherwise keep it so an
+		// underflowing final limb is caught. See IsFinalLimbWithDedicatedSignBit.
+		if descriptor.IsFinalLimbWithDedicatedSignBit(env, targets, op_width) {
+			bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env, false)
+		} else {
+			bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env, true)
+		}
 	case bytecode.OP_MUL:
 		bitwidth = descriptor.CalculateMulBitwidth(sources, constant, env)
 	default:

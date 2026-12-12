@@ -21,6 +21,18 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
+// HasSignedBit reports whether the last target register is binary (a u1), which
+// is where the sign bit of a subtraction result is materialised.
+func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], targets ...RegisterId) bool {
+	if len(targets) == 0 {
+		return false
+	}
+	//
+	last := targets[len(targets)-1]
+	//
+	return mapping.Register(last).Bitwidth().UnwrapOr(0) == 1
+}
+
 // HasNativeRegisterId checks whether a given set of registers contains at least
 // one native register.
 func HasNativeRegisterId[W word.Word[W]](regs []RegisterId, mapping RegisterMap[W]) bool {
@@ -80,9 +92,10 @@ func CalculateSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, env 
 // result of subtracting every source register from the constant. bitwidth is
 // the operation width carried on the arithmetic instruction. The constant is
 // bounded by that width, just as a SUB minuend is bounded by its register
-// width
+// width.
+// withBitSign adds one extra bit for the sign.
 func CalculateCSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, bitwidth uint16,
-	env RegisterMap[W]) util.Option[uint] {
+	env RegisterMap[W], withBitSign bool) util.Option[uint] {
 	var (
 		zero W
 		acc  = func(lhs, rhs *big.Int) { lhs.Add(lhs, rhs) }
@@ -93,9 +106,15 @@ func CalculateCSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, bit
 	// because negative values do not need to encode zero and, hence, can
 	// account for one additional value.
 	rhs.Sub(&rhs, big.NewInt(1))
-	// Calculate bitwidth, including an additional bit for the sign. The
-	// operation width stands in for the constant when the constant is narrower
-	return util.Some(1 + max(uint(bitwidth), uint(max(lhs.BitLen(), rhs.BitLen()))))
+	// The operation width stands in for the constant when the constant is
+	// narrower
+	width := max(uint(bitwidth), uint(max(lhs.BitLen(), rhs.BitLen())))
+	// withBitSign adds the sign bit if required.
+	if withBitSign {
+		width++
+	}
+	//
+	return util.Some(width)
 }
 
 // CalculateMulBitwidth computes the minimal bitwidth required to hold the
@@ -244,4 +263,39 @@ func LimbWidths(maxWidth, registerWidth uint) []uint {
 	}
 	// Done
 	return limbs
+}
+
+// IsFinalLimbWithDedicatedSignBit reports whether targets describe the final
+// limb of a (possibly split) CSUB whose result sign already occupies a
+// dedicated trailing u1 target register.
+//
+// For a subtraction, every limb except the last has a u1 borrow appended to its
+// targets, so its total target width exceeds the operation width; the final
+// limb has no appended borrow, so its target width is no wider than the
+// operation width (this also covers an unsplit, single instruction).
+//
+//	condition 1: the limb is final (targetWidth <= opWidth)
+//
+// The result's sign, when present, is materialised as a trailing u1 target on
+// that final limb.
+//
+//	condition 2: the limb has a trailing u1 target (HasSignedBit)
+//
+// But that only holds when there is a magnitude limb in front of it; a lone u1
+// target is a genuine value (e.g. the boolean selector "u1 = 1 - a - b" for
+// switch-case selection), not a sign bit.
+//
+//	condition 3: len(targets) > 1
+//
+// The three conditions must therefore all hold. Callers use this to decide
+// whether to count the sign bit when sizing the subtraction width.
+func IsFinalLimbWithDedicatedSignBit[W word.Word[W]](env RegisterMap[W], targets []RegisterId, opWidth uint16) bool {
+	if len(targets) == 0 {
+		return false
+	}
+	//
+	targetWidth := BitwidthOf(env, targets...).Unwrap()
+	isLastLimb := targetWidth <= uint(opWidth)
+	//
+	return isLastLimb && HasSignedBit(env, targets...) && len(targets) > 1
 }

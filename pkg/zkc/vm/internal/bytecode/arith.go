@@ -81,7 +81,7 @@ func (p *Arith[W]) Validate(env Environment[W]) ([]error, bool) {
 func (p *Arith[W]) String(env Environment[W]) string {
 	var (
 		builder strings.Builder
-		cz      = IsUnusedConstant(p.Op, p.Constant)
+		cz      = IsUnusedConstant(p.Op, p.Constant, p.Bitwidth)
 		cstr    = fmt.Sprintf("0x%s", p.Constant.Text(16))
 		prefix  string
 	)
@@ -89,7 +89,10 @@ func (p *Arith[W]) String(env Environment[W]) string {
 	switch {
 	case len(p.Source) == 0:
 		prefix = "ldc"
-	case len(p.Source) == 1 && cz:
+	// A single source and an unused constant is a copy for addition and
+	// subtraction (x + 0, x - 0).  For a constant subtraction the constant is
+	// the minuend, so 0 - x remains a csub.
+	case len(p.Source) == 1 && cz && p.Op != OP_CSUB:
 		prefix = "mov"
 	default:
 		prefix = p.Op.Prefix()

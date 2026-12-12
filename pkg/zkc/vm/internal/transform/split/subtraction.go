@@ -14,6 +14,8 @@
 package split
 
 import (
+	"strings"
+
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/lazy"
@@ -21,6 +23,10 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
+
+// borrowRegisterPrefix names a borrow line allocated while splitting a
+// subtraction.  With allocatedRegisterNumerator it yields names such as "b$5".
+const borrowRegisterPrefix = "b"
 
 // partSub "partial sub" represents a subtraction created during splitting which
 // contributes towards the overall subtraction.
@@ -66,12 +72,14 @@ func Subtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *
 // Check whether this subtraction actually requires splitting or not.  This is
 // important since, if it doesn't need splitting, then it doesn't need to be
 // broken up.
-// A subtraction requires splitting
-// - when a source register must be
-// - a constant is split only when it exceeds the register width and the target
-// is narrower than the bandwidth.
-// A constant subtraction immediate is split whenever it exceeds the register
-// width.
+// A subtraction requires splitting:
+//   - when a source register must be split, because it maps to more than one limb;
+//   - for a constant-subtraction (CSUB), when the immediate exceeds the register
+//     width (the minuend is split into register-width limbs), or when the target
+//     is wider than the bandwidth and so cannot be held in a single limb;
+//   - for a plain subtraction, when the constant exceeds the register width and
+//     the target is narrower than the bandwidth, or when the target is wider
+//     than the bandwidth and so cannot be held in a single limb.
 func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
 	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
 	//
@@ -81,15 +89,21 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 		}
 	}
 	// A CSUB immediate is the minuend, so it is split into register-width limbs
-	// whenever it does not fit.
+	// whenever it does not fit, or when the target is wider than the bandwidth and
+	// so cannot be held in a single limb.
 	if insn.Op == bytecode.OP_CSUB {
-		return !insn.Constant.FitsWithin(mapping.RegisterWidth())
+		return !insn.Constant.FitsWithin(mapping.RegisterWidth()) || bitwidth > mapping.BandWidth()
 	}
 	//
-	return !insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()
+	return (!insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()) ||
+		bitwidth > mapping.BandWidth()
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
+	if insn.Op == bytecode.OP_CSUB {
+		return len(insn.Source) >= 2
+	}
+	//
 	var hasConstant = insn.Constant.Cmp64(0) != 0
 	//
 	return len(insn.Source) > 2 || (len(insn.Source) == 2 && hasConstant)
@@ -178,7 +192,9 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	}
 	// Handle CSUB case
 	if insn.Op == bytecode.OP_CSUB {
-		return append(array.Map(chunks, csubAssignment[W]), context...)
+		return append(array.Map(chunks, func(_ uint, chunk partSub[W]) Bytecode[W] {
+			return csubAssignment(alloc, chunk)
+		}), context...)
 	}
 	// Convert chunks into assignments
 	return append(array.Map(chunks, subAssignment[W]), context...)
@@ -272,8 +288,8 @@ func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W
 		// u1 borrow lines are always required for subtraction.
 		if i+1 < len(chunks) {
 			var (
-				// allocate new borrow line
-				borrow = alloc.Allocate("b", util.Some[uint](1))
+				// allocate new borrow line with name "b$N"
+				borrow = alloc.Allocate(borrowRegisterPrefix, util.Some[uint](1))
 			)
 			// insert borrow line
 			chunks[i].targets = append(chunks[i].targets, borrow)
@@ -298,12 +314,37 @@ func subAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
 
 // csubAssignment lowers a chunk back into a concrete unsigned constantMinusVector
 // instruction.
-func csubAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
+func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Bytecode[W] {
 	var zero W
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
 	}
+	// The sign bit equals the incoming borrow. A wider limb stays a CSUB: 0 - b
+	if isBorrowSign(alloc, chunk) {
+		return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+}
+
+// isBorrowSign reports whether chunk is a subtraction's sign bit and that bit
+// equals the incoming borrow:
+//
+//	sign = previous borrow
+//
+// The target is a single u1, its only source is the borrow inserted by
+// insertSubBorrowLines, and the constant is zero.
+func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
+	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && len(chunk.sources) == 1 &&
+		isSourceBorrow(alloc, chunk.sources[0]) && chunk.constant.Cmp64(0) == 0
+}
+
+// isSourceBorrow reports whether source is a borrow inserted by insertSubBorrowLines.
+// Those registers are allocated as "b$N" with width 1.
+func isSourceBorrow[W word.Word[W]](alloc Allocator[W], source RegisterId) bool {
+	var reg = alloc.Register(source)
+	//
+	return reg.Bitwidth().UnwrapOr(0) == 1 &&
+		strings.HasPrefix(reg.Name(), borrowRegisterPrefix+allocatedRegisterNumerator)
 }

@@ -24,6 +24,10 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
+// allocatedRegisterNumerator marks the index of a freshly allocated register.
+// Allocate("b", ...) therefore names that register "b$N".
+const allocatedRegisterNumerator = "$"
+
 // Bytecode is a useful alias
 type Bytecode[W word.Word[W]] = bytecode.Bytecode[W]
 
@@ -85,7 +89,7 @@ func (p *registerAllocator[W]) Allocate(prefix string, width util.Option[uint]) 
 		// Determine index for new register
 		index = uint(len(p.registers))
 		// Determine unique name for new register
-		name = fmt.Sprintf("%s$%d", prefix, index)
+		name = fmt.Sprintf("%s%s%d", prefix, allocatedRegisterNumerator, index)
 		// Default padding (for now)
 		zero W
 	)

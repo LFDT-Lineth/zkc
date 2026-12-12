@@ -1,0 +1,3 @@
+{ "inp": "0x05", "out": "0x0002" }
+{ "inp": "0x00", "out": "0xfffd" }
+{ "inp": "0xff", "out": "0x00fc" }

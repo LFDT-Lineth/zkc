@@ -499,15 +499,12 @@ func Test_ZkcUnit_Basic_118(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_119(t *testing.T) {
-	// see #2342
-	checkZkcUnit(t, "zkc/unit/basic_119", DEFAULT_UNIT_CONFIG.
-		GoGen(false).Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic_119", DEFAULT_UNIT_CONFIG)
 }
 
 func Test_ZkcUnit_Basic_120(t *testing.T) {
-	// see #2342
-	checkZkcUnit(t, "zkc/unit/basic_120", DEFAULT_UNIT_CONFIG.
-		GoGen(false).Constraints(false))
+	// #2007: support implicit sign bit
+	checkZkcUnit(t, "zkc/unit/basic_120", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
 func Test_ZkcUnit_Basic_121(t *testing.T) {
@@ -523,13 +520,11 @@ func Test_ZkcUnit_Basic_123(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_124(t *testing.T) {
-	// See #2342
-	checkZkcUnit(t, "zkc/unit/basic_124", DEFAULT_UNIT_CONFIG.Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic_124", DEFAULT_UNIT_CONFIG)
 }
 
 func Test_ZkcUnit_Basic_125(t *testing.T) {
-	// See #2342
-	checkZkcUnit(t, "zkc/unit/basic_125", DEFAULT_UNIT_CONFIG.Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic_125", DEFAULT_UNIT_CONFIG)
 }
 
 func Test_ZkcUnit_Basic_126(t *testing.T) {
@@ -550,6 +545,13 @@ func Test_ZkcUnit_Basic_128(t *testing.T) {
 func Test_ZkcUnit_Basic_129(t *testing.T) {
 	t.Skip("#2342 wide-target CSUB loses the overflow bit during execution")
 	checkZkcUnit(t, "zkc/unit/basic_129", DEFAULT_UNIT_CONFIG.GoGen(false).Constraints(false))
+}
+
+func Test_ZkcUnit_Basic_130(t *testing.T) {
+	// gogen execution passes; constraints are disabled pending #2007 (support
+	// implicit sign bit).
+	checkZkcUnit(t, "zkc/unit/basic_130", DEFAULT_UNIT_CONFIG.
+		Constraints(false))
 }
 
 // End of CSUB cases

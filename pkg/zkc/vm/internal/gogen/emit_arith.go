@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
@@ -70,6 +71,12 @@ func (g *generator) emitArith(c *code, fn *descFunction, x *bytecode.Arith[word.
 		wrap, err := g.csubWrapWidth(fn, x.Source, x.Constant, x.Bitwidth)
 		if err != nil {
 			return err
+		}
+		// The sign is already inside the operation width when this is the final
+		// limb and its sign lives in a dedicated trailing u1 target, so drop the
+		// extra sign bit that csubWrapWidth added.
+		if descriptor.IsFinalLimbWithDedicatedSignBit(fn, x.Target, x.Bitwidth) {
+			wrap--
 		}
 		// Same widening as SUB: the arithmetic width is at least the target width.
 		wrap = max(wrap, store.total)
