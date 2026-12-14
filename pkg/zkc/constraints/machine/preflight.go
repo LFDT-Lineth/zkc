@@ -58,18 +58,17 @@ func (p Tracer[W, F, E]) bootAndPreflightUnsharded(inputs map[string]bit.Array,
 		recorder  = newPreFlightRecorder(p.executionProgram, p.constraints)
 		pr        = p.executionProgram
 	)
-	// Locate the function whose calls are to be checkpointed.
+	// Apply breakpoints to intercept all global functions.
 	for i := range pr.Width() {
 		var ith = pr.Module(uint16(i))
 		if f, ok := ith.(*vm.Function[E]); ok && f.Kind().IsGlobal() {
 			pr = pr.BreakPoint(uint16(i), 0)
 		}
 	}
-	// Register a breakpoint at both the boot and shard function's entry, and
-	// build an interpreter around this.
+	// Build an interpreter around program with breakpoints.
 	bci := vm.NewBytecodeInterpreter(pr)
-	// Write a checkpoint as a hex string, one per line.  The counter governs how
-	// frequently this actually fires: it triggers every interval entries of fn.
+	// Record bus interactions for every call to a global function.  Since there
+	// is no sharding, each call is both sent and received within this trace.
 	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
 		var fid, _, frame = bci.ExecutingState()
 		//
@@ -83,7 +82,7 @@ func (p Tracer[W, F, E]) bootAndPreflightUnsharded(inputs map[string]bit.Array,
 		return false
 	})
 	// No strategy, therefore trace sequentially
-	outputs, traceable, _, errors = vm.BootAndExecute[E](pr, bci, inputs, math.MaxUint64)
+	outputs, traceable, _, errors = vm.BootAndExecute(pr, bci, inputs, math.MaxUint64)
 	// Sanity check whether can continue or not
 	if !traceable {
 		// No, have an unrecoverable error
@@ -108,7 +107,7 @@ func (p Tracer[W, F, E]) preflightCheckPoints(shards []ShardDescriptor) (jobs []
 			func(sid uint, steps uint64, cp vm.CheckPoint) (trace.Future[F], error) {
 				return func() (util.Option[Shard[F]], []error) {
 					// Trace ith shard
-					shardSteps, oshard, errs1 := p.restoreAndPreflight(p.executionProgram, cp, steps)
+					shardSteps, oshard, errs1 := p.restoreAndPreflight(sid, p.executionProgram, cp, steps)
 					// Sanity check what happened
 					if oshard.IsEmpty() {
 						// Log failure
@@ -128,43 +127,58 @@ func (p Tracer[W, F, E]) preflightCheckPoints(shards []ShardDescriptor) (jobs []
 	return futures
 }
 
-func (p Tracer[W, F, E]) restoreAndPreflight(pr vm.Program[E], cp vm.CheckPoint, nsteps uint64,
+func (p Tracer[W, F, E]) restoreAndPreflight(sid uint, pr vm.Program[E], cp vm.CheckPoint, nsteps uint64,
 ) (steps uint64, trace util.Option[Shard[F]], errs []error) {
 	var (
-		traceable bool
-		clk       = util.NewCounter(nsteps)
-		recorder  = newPreFlightRecorder(p.executionProgram, p.constraints)
-		booting   = true
+		traceable        bool
+		clk              = util.NewCounter(nsteps)
+		recorder         = newPreFlightRecorder(p.executionProgram, p.constraints)
+		pivotId, pivotOk = pr.HasModule(p.config.ShardingStrategy().Unwrap().Pivot())
+		internal         = (sid == 0)
 	)
-	// Locate the function whose calls are to be checkpointed.
+	// Locate pivot function being sharded.
+	if !pivotOk {
+		return 0, util.None[Shard[F]](), []error{
+			fmt.Errorf("unknown sharding pivot \"%s\"", p.config.ShardingStrategy().Unwrap().Pivot()),
+		}
+	}
+	// Apply breakpoints to intercept all global functions.
 	for i := range pr.Width() {
 		var ith = pr.Module(uint16(i))
 		if f, ok := ith.(*vm.Function[E]); ok && f.Kind().IsGlobal() {
 			pr = pr.BreakPoint(uint16(i), 0)
 		}
 	}
-	// Register a breakpoint at both the boot and shard function's entry, and
-	// build an interpreter around this.
+	// Build an interpreter around program with breakpoints.
 	bci := vm.NewBytecodeInterpreter(pr)
-	// Write a checkpoint as a hex string, one per line.  The counter governs how
-	// frequently this actually fires: it triggers every interval entries of fn.
+	// Record bus interactions where the clock governs how long tracing runs for
+	// this shard.
 	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
 		var fid, _, frame = bci.ExecutingState()
 		//
 		if entry {
-			if !booting {
+			// Handle pivot versus non-pivot case
+			if fid != pivotId {
 				// Record bus send (from caller)
 				recorder.recordInteraction(fid, true, frame)
+				// Record bus receive (to callee)
+				recorder.recordInteraction(fid, false, frame)
+			} else {
+				// Triggered pivot function
+				if internal {
+					// Record bus send (from caller)
+					recorder.recordInteraction(fid, true, frame)
+				}
+				//
+				if clk.Tick() {
+					// Interrupt
+					return true
+				}
+				// Record bus receive (to callee)
+				recorder.recordInteraction(fid, false, frame)
+				// Subsequent calls are internal to this shard
+				internal = true
 			}
-			//
-			if clk.Tick() {
-				// Interrupt
-				return true
-			}
-			// Record bus receive (to callee)
-			recorder.recordInteraction(fid, false, frame)
-			// Reset booting flag
-			booting = false
 		}
 		// Don't interrupt
 		return false
@@ -311,7 +325,11 @@ func toMailboxDescriptor[W vm.Word[W]](f *vm.Function[W]) trace.ModuleDescriptor
 func convertModule[W vm.Word[W], F Element[F]](field field.Config, mod trace.Module[W]) trace.Module[F] {
 	var (
 		columns []trace.ColumnDescriptor
-		data    []array.Array[F]
+		data    []array.MutArray[F]
+		// Build finalises a mutable array
+		build = func(_ uint, arr array.MutArray[F]) array.Array[F] {
+			return arr.Build()
+		}
 	)
 	//
 	for i, col := range mod.Descriptor().Columns {
@@ -326,8 +344,10 @@ func convertModule[W vm.Word[W], F Element[F]](field field.Config, mod trace.Mod
 		columns = append(columns, nCols...)
 		data = append(data, nData...)
 	}
+	// Sort module (for now)
+	array.LexicographicSort(data...)
 	//
-	return trace.NewModule(trace.NewModuleDescriptor(mod.Name(), columns), data...)
+	return trace.NewModule(trace.NewModuleDescriptor(mod.Name(), columns), array.Map(data, build)...)
 }
 
 // Split given column descriptor into limb descriptors organised with the least
@@ -358,7 +378,8 @@ func splitColumnDescriptor(field field.Config, desc trace.ColumnDescriptor) []tr
 // Split given data according to the given column descriptors (which are
 // organised in with the least significant limb coming first).  A native column
 // (i.e. one without a bitwidth) is never split, hence is converted directly.
-func splitColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, data array.Array[W]) []array.Array[F] {
+func splitColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, data array.Array[W],
+) []array.MutArray[F] {
 	var native = len(cols) == 1 && cols[0].Bitwidth.IsEmpty()
 	// Determine whether native or non-native case.
 	if native {
@@ -369,7 +390,7 @@ func splitColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, 
 }
 
 // Convert native column data directly into a single column of field elements.
-func splitNativeColumnData[W vm.Word[W], F Element[F]](data array.Array[W]) []array.Array[F] {
+func splitNativeColumnData[W vm.Word[W], F Element[F]](data array.Array[W]) []array.MutArray[F] {
 	var (
 		limb = array.Alloc[F](math.MaxUint)
 	)
@@ -378,17 +399,14 @@ func splitNativeColumnData[W vm.Word[W], F Element[F]](data array.Array[W]) []ar
 		limb.Append(wordToElement[W, F](data.Get(row)))
 	}
 	//
-	return []array.Array[F]{limb.Build()}
+	return []array.MutArray[F]{limb}
 }
 
 // Split fixed-width column data into limbs, with the least significant limb
 // first.
 func splitFixedColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, arr array.Array[W],
-) []array.Array[F] {
-	var (
-		limbs  = make([]array.MutArray[F], len(cols))
-		result = make([]array.Array[F], len(cols))
-	)
+) []array.MutArray[F] {
+	var limbs = make([]array.MutArray[F], len(cols))
 	// Allocate limb arrays
 	for i, col := range cols {
 		limbs[i] = array.Alloc[F](col.Bitwidth.Unwrap())
@@ -403,12 +421,8 @@ func splitFixedColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescrip
 			value = value.Shr64(uint64(width))
 		}
 	}
-	// Finalise limb arrays
-	for i, limb := range limbs {
-		result[i] = limb.Build()
-	}
 	//
-	return result
+	return limbs
 }
 
 // Convert a word into a field element, assuming its value is below the field

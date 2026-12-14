@@ -377,12 +377,6 @@ func publicModule(name module.Name) bool {
 	return !strings.HasPrefix(name, "$")
 }
 
-const (
-	oneK = 1000
-	oneM = oneK * oneK
-	oneG = oneM * oneK
-)
-
 type traceStatsConfig[F field.Element[F]] struct {
 	human        bool
 	summarisers  []ModuleSummariser[F]
@@ -451,13 +445,12 @@ func printSummaryStats[F field.Element[F]](cfg traceStatsConfig[F], stats []shar
 
 func getShardStats[F field.Element[F]](shard trace.Shard[F]) shardStats {
 	var (
-		cells uint64
+		cells uint64 = shard.CellCount()
 		bytes uint64
 	)
 	// Tally cells and per-column bit-widths across all modules.
 	for mid := range shard.Width() {
 		mod := shard.Module(mid)
-		cells += uint64(mod.Width()) * uint64(mod.Height())
 		bytes += moduleBytesSummariser(mod)
 	}
 	//
@@ -467,16 +460,11 @@ func getShardStats[F field.Element[F]](shard trace.Shard[F]) shardStats {
 // humanCount formats a (potentially large) count using K/M/G suffixes, matching
 // the corset trace command's cell-count formatting.
 func humanCount[T uint64 | uint](enable bool, total T) string {
-	switch {
-	case enable && total > oneG:
-		return fmt.Sprintf("%.01fG", float64(total)/oneG)
-	case enable && total > oneM:
-		return fmt.Sprintf("%.01fM", float64(total)/oneM)
-	case enable && total > oneK:
-		return fmt.Sprintf("%.01fK", float64(total)/oneK)
-	default:
-		return fmt.Sprintf("%d", total)
+	if enable {
+		return util.HumanCount(total)
 	}
+	//
+	return fmt.Sprintf("%d", total)
 }
 
 func buildShardModuleStats[F field.Element[F]](cfg traceStatsConfig[F], shard trace.Shard[F]) *termio.FormattedTable {

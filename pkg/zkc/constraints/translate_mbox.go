@@ -243,6 +243,8 @@ func (p *mailboxPostie[F]) Compute(tr trace.Shard[F], schema sc.Schema[F],
 	}
 	// Finally, initialise return line with constant.
 	data[retLine] = array.NewConstantArray(nRows, 1, one)
+	// Sort module (for now)
+	array.LexicographicSort(data...)
 	// Build column data and request padding
 	return array.Map(data, build), true, nil
 }

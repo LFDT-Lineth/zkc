@@ -450,9 +450,13 @@ func checkMatchingOutputs(t *testing.T, p vm.Program[vm.Uint], actuals map[strin
 func checkTracesMatch[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector, p vm.Program[W],
 	lhs, rhs trace.Trace[F]) {
 	//
-	for i := range max(len(lhs), len(rhs)) {
-		// FIXME: i < len(lhs) etc
-		checkShardsMatch(t, test, p, uint(i), lhs[i], rhs[i])
+	if len(lhs) != len(rhs) {
+		t.Errorf("test (%s:%d) mismatched number of shards in trace (was %d, expected %d)",
+			test.filename, test.line, len(lhs), len(rhs))
+	} else {
+		for i := range len(lhs) {
+			checkShardsMatch(t, test, p, uint(i), lhs[i], rhs[i])
+		}
 	}
 }
 

@@ -231,7 +231,7 @@ func restoreAndTrace[W vm.Word[W], F Element[F]](pr vm.Program[W], cp vm.CheckPo
 		tracer = tracer.NewFullTracer[W, F](pr)
 	)
 	// construct tracing interpreter
-	bci := constructTraceForInterpreter(pr, fn, nsteps, tracer)
+	bci := constructShardedTracingInterpreter(pr, fn, nsteps, tracer)
 	// Sanity check error arising construct the interpreter.
 	if bci == nil {
 		return 0, util.None[Shard[F]](), []error{
@@ -307,29 +307,29 @@ func constructTracingInterpreter[W vm.Word[W], F Element[F]](pr vm.Program[W], t
 	return bci
 }
 
-func constructTraceForInterpreter[W vm.Word[W], F Element[F]](pr vm.Program[W], fn string, nsteps uint64,
+func constructShardedTracingInterpreter[W vm.Word[W], F Element[F]](pr vm.Program[W], fn string, nsteps uint64,
 	tracer tracer.FullTracer[W, F]) *vm.Interpreter[W] {
 	var (
-		funId uint16
-		ok    bool
-		clk   = util.NewCounter(nsteps)
+		pivotId uint16
+		pivotOk bool
+		clk     = util.NewCounter(nsteps)
 	)
 	// Locate function to be sharded.
-	if funId, ok = pr.HasModule(fn); !ok {
+	if pivotId, pivotOk = pr.HasModule(fn); !pivotOk {
 		return nil
 	}
 	// Register breakpoint at start of target function.
-	pr = pr.BreakPoint(funId, 0)
+	pr = pr.BreakPoint(pivotId, 0)
 	// Construct interpreter with breakpoint
 	var (
 		// Check whether first instruction is also a vector terminator, as this
 		// determines whether or not we should trace the line when the
 		// breakpoint above triggers.
-		entryIsTerminal = isEntryVectorTerminal(pr, funId)
+		entryIsTerminal = isEntryVectorTerminal(pr, pivotId)
 		// Construct tracing interpreter
 		bci = vm.NewTracingInterpreter(pr).WithAccessLog()
 		// Identify pc of break point in binary encoding
-		bp, bp_ok = bci.Binary().AddressOf(funId)
+		bp, bp_ok = bci.Binary().AddressOf(pivotId)
 		// Record the executing state as a trace row.
 		traceLine = func(opcode uint32) {
 			// Extract state from the interpreter
