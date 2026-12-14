@@ -411,7 +411,7 @@ func (p *mulEmitter[W]) multiply(step mulStep, acc mulValue, factors []mulOperan
 			// The cell above holds nothing but this carry, so write it there.
 			targets = append(targets, cells.regs[i+1])
 		} else if width != 0 {
-			carry = util.Some(p.alloc.AllocateWide("c", width))
+			carry = util.Some(p.alloc.Allocate("c", util.Some(width)))
 			targets = append(targets, carry.Unwrap())
 		}
 		//

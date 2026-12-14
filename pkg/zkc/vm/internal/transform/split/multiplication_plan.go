@@ -381,17 +381,16 @@ func layoutCells(pieces []mulSpan, factors []mulFactor, cells []mulSpan, total u
 }
 
 // carryWidth determines the width of a carry which needs at least the given
-// number of bits.  The carry and its cell together cannot exceed the
-// bandwidth, and nor can the sum (next) into which the carry flows.  This
-// returns zero if no width will do.
+// number of bits.
+// Perf: see https://github.com/LFDT-Lineth/zkc/issues/2407
 func carryWidth(bits uint, cell uint, next *big.Int, shape mulShape) uint {
 	if cell >= shape.bandwidth {
 		return 0
 	}
 	//
-	var limit = shape.bandwidth - cell
+	var limit = min(shape.bandwidth-cell, shape.registerWidth)
 	//
-	for _, width := range []uint{min(shape.staticWidth, limit), min(shape.registerWidth, limit), limit, bits} {
+	for _, width := range []uint{min(shape.staticWidth, limit), limit, bits} {
 		if width >= bits && width <= limit &&
 			fitsBandwidth(new(big.Int).Add(next, maxValue(width)), shape.bandwidth) {
 			return width

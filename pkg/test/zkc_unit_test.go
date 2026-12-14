@@ -18,6 +18,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	test_util "github.com/LFDT-Lineth/zkc/pkg/test/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
 )
 
@@ -1761,9 +1762,12 @@ func Test_ZkcUnit_Mul_01(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/mul_01", DEFAULT_UNIT_CONFIG)
 }
 
-// u384 * u384
+// u384 * u384.  GF_8209 is excluded since this cannot be split within its
+// bandwidth (13 bits) using carries of at most its register width (8 bits).
+// see https://github.com/LFDT-Lineth/zkc/issues/2407
 func Test_ZkcUnit_Mul_02(t *testing.T) {
-	checkZkcUnit(t, "zkc/unit/mul_02", DEFAULT_UNIT_CONFIG)
+	checkZkcUnit(t, "zkc/unit/mul_02", DEFAULT_UNIT_CONFIG.Fields(
+		field.GOLDILOCKS_32, field.MAMABEAR_32, field.KOALABEAR_16, field.KOALABEAR_24))
 }
 
 // u13 * u13 (not split on the larger fields)

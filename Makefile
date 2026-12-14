@@ -68,7 +68,7 @@ zkc-lint-apply:
 
 zkc-unit-test: zkc-lint
 	@echo ">>> Running ZkC (Unit) Tests..."
-	go test --timeout 0 -run "Test_ZkcUnit|Test_ZkcMixed|Test_ZkcInvalid" ./pkg/test ./pkg/zkc/...
+	go test --timeout 0 -run "Test_ZkcUnit|Test_ZkcMixed|Test_ZkcInvalid" ./pkg/test
 
 zkc-util-test: zkc-lint
 	@echo ">>> Running ZkC (Util) Tests..."
