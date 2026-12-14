@@ -124,7 +124,7 @@ func reviseCheckedAssignment[W Word[W]](checkedRegs bit.Set, env Environment[W],
 		//
 		return reviseParallelAssignmentChecks(checkedRegs, env, bc.Returns, callee.Outputs())
 	case *bytecode.MulAdd[W]:
-		return reviseAssignmentChecks(checkedRegs, env, bc.Targets, bc.Bitwidth(env))
+		return reviseAssignmentChecks(checkedRegs, env, bc.Targets, bc.SourceBitwidth(env))
 	case *bytecode.Cat[W]:
 		return reviseCatChecks(checkedRegs, env, bc)
 	case *bytecode.FieldToUint[W]:

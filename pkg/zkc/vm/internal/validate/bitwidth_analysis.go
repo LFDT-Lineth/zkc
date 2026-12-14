@@ -128,7 +128,7 @@ func transferRegisterWidths[W Word[W]](pp ProgramPoint, bc Bytecode[W], in Bitwi
 			edges = append(edges, transferCall(pp, bc, in, env))
 		}
 	case *bytecode.MulAdd[W]:
-		edges = append(edges, dfa.NewTransfer(in.AssignAll(bc.Targets, bc.Bitwidth(env)), next))
+		edges = append(edges, dfa.NewTransfer(in.AssignAll(bc.Targets, bc.SourceBitwidth(env)), next))
 	case *bytecode.Cat[W]:
 		edges = append(edges, transferCat(pp, bc, in, env))
 	case *bytecode.CheckCast[W]:

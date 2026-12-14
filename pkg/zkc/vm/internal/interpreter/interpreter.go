@@ -1152,6 +1152,7 @@ func (p *Interpreter[W]) executeMulAdd(pc uint32, codes []uint32, pool []W, stac
 			val   = pool[terms.Next()]
 		)
 		// Multiply the coefficient by each register of this term.
+		// Recall that every term has one or two registers only.
 		for range 2 {
 			if factor := terms.Next(); factor != encoding.MULADD_NO_FACTOR {
 				hi, val = val.Mul(stack[factor])

@@ -61,18 +61,10 @@ func NewMulAdd[W word.Word[W]](targets []RegisterId, terms []MulAddTerm[W]) *Mul
 
 // Uses implementation for Bytecode interface.
 func (p *MulAdd[W]) Uses() []RegisterId {
-	var (
-		uses []RegisterId
-		seen = make(map[RegisterId]bool)
-	)
-	// A register typically appears in many terms, so report each only once.
+	var uses []RegisterId
+	//
 	for _, t := range p.Terms {
-		for _, f := range t.Factors {
-			if !seen[f] {
-				seen[f] = true
-				uses = append(uses, f)
-			}
-		}
+		uses = append(uses, t.Factors...)
 	}
 	//
 	return uses
@@ -111,9 +103,13 @@ func (p *MulAdd[W]) MaxValue(regs RegisterMap[W]) util.Option[big.Int] {
 	return util.Some(sum)
 }
 
-// Bitwidth returns the number of bits required to hold the largest value this
-// sum of products can produce, or none if any register involved is native.
-func (p *MulAdd[W]) Bitwidth(regs RegisterMap[W]) util.Option[uint] {
+// SourceBitwidth returns the number of bits required to hold the largest value
+// this sum of products can produce, or none if any register involved is
+// native.  This is the counterpart of the CalculateAddBitwidth and
+// CalculateMulBitwidth functions for arithmetic bytecodes (see
+// descriptor/util.go).  It is unrelated to the Bitwidth field of other
+// bytecodes (e.g. Arith), which records the width of their operands.
+func (p *MulAdd[W]) SourceBitwidth(regs RegisterMap[W]) util.Option[uint] {
 	return p.MaxValue(regs).Map(func(val big.Int) uint { return uint(val.BitLen()) })
 }
 
@@ -134,7 +130,7 @@ func (p *MulAdd[W]) Validate(env Environment[W]) ([]error, bool) {
 	//
 	errors = append(errors, validateConcatBitwidth(env, p.Targets)...)
 	// The sum must be exact, so its largest value must fit the bandwidth.
-	if bits := p.Bitwidth(env); bits.IsEmpty() {
+	if bits := p.SourceBitwidth(env); bits.IsEmpty() {
 		errors = append(errors, fmt.Errorf("sum of products over native register"))
 	} else if bits.Unwrap() > env.Bandwidth() {
 		errors = append(errors, fmt.Errorf("sum of products (u%d) exceeds bandwidth", bits.Unwrap()))
