@@ -124,6 +124,13 @@ func (p *MulAdd[W]) Validate(env Environment[W]) ([]error, bool) {
 	if !safe {
 		return errors, false
 	}
+	// The sum is destructured across the targets by their widths, so none can
+	// be a native register (which has no width).
+	for _, target := range p.Targets {
+		if env.Register(target).Bitwidth().IsEmpty() {
+			return append(errors, fmt.Errorf("sum of products assigns native register")), safe
+		}
+	}
 	//
 	errors = append(errors, validateConcatBitwidth(env, p.Targets)...)
 	// The sum must be exact, so its largest value must fit the bandwidth.
