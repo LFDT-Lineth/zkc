@@ -1557,6 +1557,8 @@ func (g *generator) emitInstruction(c *code, fn *descFunction, insn bytecode.Byt
 		return g.emitArith(c, fn, x)
 	case *bytecode.Bitwise[word.Uint]:
 		return g.emitBitwise(c, fn, x)
+	case *bytecode.MulAdd[word.Uint]:
+		return g.emitMulAdd(c, fn, x)
 	case *bytecode.Cat[word.Uint]:
 		return g.emitConcat(c, fn, x)
 	case *bytecode.CheckCast[word.Uint]:

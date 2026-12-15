@@ -125,6 +125,14 @@ func (p programToProgram[W1, W2]) lowerBytecode(b bytecode.Bytecode[W1]) bytecod
 		return bytecode.NewArith(b.Op, b.Target, b.Source, p.convertConstant(b.Constant), b.Bitwidth)
 	case *bytecode.FieldArith[W1]:
 		return bytecode.NewFieldArith(b.Op, b.Target, b.Sources, p.convertConstant(b.Constant))
+	case *bytecode.MulAdd[W1]:
+		terms := make([]bytecode.MulAddTerm[W2], len(b.Terms))
+		//
+		for i, t := range b.Terms {
+			terms[i] = bytecode.MulAddTerm[W2]{Coefficient: p.convertConstant(t.Coefficient), Factors: t.Factors}
+		}
+		//
+		return bytecode.NewMulAdd(b.Targets, terms)
 	case *bytecode.Switch[W1]:
 		return bytecode.MultiwaySkip(b.Source, p.convertCases(b.Cases))
 	// All remaining bytecodes carry no W-typed value, but their type is

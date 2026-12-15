@@ -47,6 +47,9 @@ type LimbsMap[W word.Word[W]] interface {
 	RegisterWidth() uint
 	// Field returns the underlying configuration of the target field.
 	Field() field.Config
+	// StaticWidth returns the widest register which can be range checked using
+	// a static table.
+	StaticWidth() uint
 	// Limbs identifies the limbs into which a given register is divided.
 	// Observe that limbs are ordered by their position in the original
 	// register.  In particular, the first limb (i.e. at index 0) is always
@@ -65,7 +68,8 @@ type LimbsMap[W word.Word[W]] interface {
 
 // NewLimbsMap constructs a new limbs map from a given register mapping
 // according to a given field configuration.
-func NewLimbsMap[W word.Word[W]](word word.Config, field field.Config, m RegisterMap[W]) LimbsMap[W] {
+func NewLimbsMap[W word.Word[W]](word word.Config, field field.Config, staticWidth uint, m RegisterMap[W],
+) LimbsMap[W] {
 	var (
 		regs    = m.Registers()
 		limbs   []Limb[W]
@@ -97,6 +101,7 @@ func NewLimbsMap[W word.Word[W]](word word.Config, field field.Config, m Registe
 		m.Name(),
 		word,
 		field,
+		staticWidth,
 		regs,
 		limbs,
 		mapping,
@@ -121,6 +126,8 @@ type limbsMap[W word.Word[W]] struct {
 	word word.Config
 	// field configuration in play
 	field field.Config
+	// widest register which can be range checked using a static table
+	staticWidth uint
 	// Set of registers in the original schema (i.e. as they were before the
 	// split)
 	registers []Register[W]
@@ -147,6 +154,12 @@ func (p limbsMap[W]) Field() field.Config {
 	return p.field
 }
 
+// StaticWidth returns the widest register which can be range checked using a
+// static table.
+func (p limbsMap[W]) StaticWidth() uint {
+	return p.staticWidth
+}
+
 // Limbs implementation for the LimbsMap interface
 func (p limbsMap[W]) LimbIds(reg RegisterId) []LimbId {
 	return p.mapping[reg]
@@ -165,7 +178,7 @@ func (p limbsMap[W]) Limbs() []Limb[W] {
 // LimbsMap implementation for the LimbsMap interface
 func (p limbsMap[W]) LimbsRegisterMap() RegisterMap[W] {
 	return limbsMap[W]{
-		p.name, p.word, p.field, p.limbs, nil, nil,
+		p.name, p.word, p.field, p.staticWidth, p.limbs, nil, nil,
 	}
 }
 

@@ -1,0 +1,16 @@
+pub input data(key:u8) -> (value:u384)
+
+// u384 multiplication (width of wide EC)
+fn main() {
+    var x:u384 = data[0]
+    var y:u384 = data[1]
+    var z:u384 = x * y
+
+    var expected:u384 = data[2]
+
+    if (z != expected) {
+        fail
+    }
+
+    return
+}

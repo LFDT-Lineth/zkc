@@ -1,0 +1,13 @@
+pub input data(address:u16) -> (word:u32)
+
+// field multiplication of a constant and three field elements
+fn main() {
+    var f1:𝔽 = data[0] as 𝔽
+    var f2:𝔽 = data[1] as 𝔽
+    var f3:𝔽 = data[2] as 𝔽
+    var res:𝔽 = data[3] as 𝔽
+
+    if (7 * f1 * f2 * f3) != res {
+        fail
+    }
+}

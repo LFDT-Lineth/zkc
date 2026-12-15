@@ -28,6 +28,10 @@ The IR describes a machine with the following components:
   - `Add` and `Mul` — arithmetic operations with one or more sources and a
     constant; the result is distributed big-endian across one or more target
     registers, which is how carry bits are captured naturally.
+  - `MulAdd` — a sum of products, each a constant coefficient multiplied by
+    one or two registers, distributed across one or more target registers.
+    This arises only from register splitting, where it expresses one column
+    of a long multiplication along with its incoming and outgoing carries.
   - `SkipIf` / `Skip` — conditional and unconditional forward jumps measured
     in instruction slots; these replace the `IfGoto`/`Goto` from the AST.
   - `Return` and `Fail` — terminate the current frame normally or with an
