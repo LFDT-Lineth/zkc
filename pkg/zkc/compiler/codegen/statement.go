@@ -774,18 +774,12 @@ func (p *StmtCompiler) compileIntMul(args []Expr, bitwidth uint, mapping []uint,
 	var (
 		constant vm.Uint = vm.Const64[vm.Uint](1)
 		nargs    []Expr
-		// first constant factor which is zero (if any)
-		zero Expr
 	)
 	//
 	for _, e := range args {
 		var carry vm.Uint
 		//
 		if c, ok := p.asConstant(e); ok {
-			if zero == nil && c.Cmp64(0) == 0 {
-				zero = e
-			}
-			//
 			carry, constant = constant.Mul(c)
 		} else {
 			nargs = append(nargs, e)
@@ -796,21 +790,10 @@ func (p *StmtCompiler) compileIntMul(args []Expr, bitwidth uint, mapping []uint,
 			panic("arithmetic overflow")
 		}
 	}
-	//
-	p.checkMultiplicationByZero(zero, nargs)
 	// Compile arguments
 	sources, insns := p.compileUniformArgs(util.Some(bitwidth), mapping, nargs...)
 	//
 	return append(insns, vm.MulVec(target, sources, constant, util.Cast[uint16](bitwidth)))
-}
-
-// checkMultiplicationByZero rejects a product whose constant factor is zero
-// (if any) when it has other operands.  Such a product is always zero, hence
-// those operands would never be read.
-func (p *StmtCompiler) checkMultiplicationByZero(zero Expr, operands []Expr) {
-	if zero != nil && len(operands) > 0 {
-		p.errors = append(p.errors, p.srcmaps.SyntaxErrors(zero, "multiplication by constant zero")...)
-	}
 }
 
 func (p *StmtCompiler) compileFieldMul(args []Expr, mapping []uint, target RegisterId,
@@ -820,25 +803,17 @@ func (p *StmtCompiler) compileFieldMul(args []Expr, mapping []uint, target Regis
 		constant vm.Uint = vm.Const64[vm.Uint](1)
 		nargs    []Expr
 		modulus  vm.Uint
-		// first constant factor which is zero (if any)
-		zero Expr
 	)
 	//
 	modulus = modulus.SetBigInt(p.field.Modulus())
 	//
 	for _, e := range args {
 		if c, ok := p.asConstant(e); ok {
-			if zero == nil && c.Cmp64(0) == 0 {
-				zero = e
-			}
-			//
 			constant = constant.MulMod(c, modulus)
 		} else {
 			nargs = append(nargs, e)
 		}
 	}
-	//
-	p.checkMultiplicationByZero(zero, nargs)
 	// Compile arguments
 	sources, insns := p.compileUniformArgs(util.None[uint](), mapping, nargs...)
 	// Done

@@ -1,4 +1,0 @@
-//error:3:9-10:multiplication by constant zero
-fn f(x:𝔽) -> (z:𝔽) {
-    z = 0 * x
-}
