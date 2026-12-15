@@ -359,7 +359,7 @@ func buildShadowMap[W Word[W]](call *bytecode.Call[W], callee *Function[W],
 			continue
 		}
 		// Allocate a fresh shadow of the same shape.
-		shadows.registers[i] = alloc.Allocate(callee.Name()+"_"+r.Name(), r.Bitwidth())
+		shadows.registers[i] = alloc.Allocate(callee.Name()+"_"+r.Name().String(), r.Bitwidth())
 		// Record the corresponding entry / exit copy.
 		if index < numInputs {
 			shadows.entryCopies = append(shadows.entryCopies,

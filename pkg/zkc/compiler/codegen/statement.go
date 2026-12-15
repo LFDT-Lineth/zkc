@@ -1233,7 +1233,7 @@ func (p *StmtCompiler) allocate(bitwidth util.Option[uint]) RegisterId {
 
 	var (
 		n       = len(p.registers)
-		name    = fmt.Sprintf("$%d", n)
+		name    = vm.BaseRegisterName(fmt.Sprintf("$%d", n))
 		padding vm.Uint
 	)
 	//

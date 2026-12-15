@@ -122,6 +122,12 @@ func (p Module[F]) Column(index uint) array.Array[F] {
 	return p.columns[index]
 }
 
+// Columns returns the a slice of the data columns.  NOTE: this will panic if
+// IsEmpty() holds, as an empty module has no columns.
+func (p Module[F]) Columns(start, end uint) []array.Array[F] {
+	return p.columns[start:end]
+}
+
 // Height returns the height of this module, meaning the number of assigned
 // rows.
 func (p Module[F]) Height() uint {

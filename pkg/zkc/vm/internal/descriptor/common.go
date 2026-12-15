@@ -22,6 +22,7 @@
 package descriptor
 
 import (
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
@@ -32,5 +33,18 @@ type Bytecode[W word.Word[W]] = bytecode.Bytecode[W]
 // RegisterId determines the type of register identifiers.
 type RegisterId = bytecode.RegisterId
 
+// RegisterName provides a structured naming mechanism.
+type RegisterName = bytecode.RegisterName
+
 // ModuleId detemines the type of module identifiers.
 type ModuleId = bytecode.ModuleId
+
+// BaseRegisterName constructs an unsplit register name directly from a string.
+func BaseRegisterName(base string) RegisterName {
+	return bytecode.NewRegisterName(base, util.None[uint]())
+}
+
+// SplitRegisterName constructs a register name from base and limb components.
+func SplitRegisterName(base string, limb uint) RegisterName {
+	return bytecode.NewRegisterName(base, util.Some(limb))
+}

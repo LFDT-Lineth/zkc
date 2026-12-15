@@ -194,7 +194,7 @@ type RegisterMap[W word.Word[W]] interface {
 	Name() string
 	// HasRegister checks whether a register with the given name exists and, if
 	// so, returns its register identifier.  Otherwise, it returns false.
-	HasRegister(name string) util.Option[RegisterId]
+	HasRegister(name RegisterName) util.Option[RegisterId]
 	// Access a given register in this module.
 	Register(RegisterId) Register[W]
 	// Registers providers access to the underlying registers of this map.

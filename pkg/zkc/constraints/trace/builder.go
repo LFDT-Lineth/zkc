@@ -103,7 +103,7 @@ func AtFlagName(k uint) string {
 
 // convert register descriptor into trace register
 func toTraceRegister[W Word[W]](_ uint, reg vm.Register[W]) trace.ColumnDescriptor {
-	return trace.NewColumnDescriptor(reg.Name(), reg.Bitwidth())
+	return trace.NewColumnDescriptor(reg.Name().String(), reg.Bitwidth())
 }
 
 // Builder for post-processing recorded state for a given module.  For
