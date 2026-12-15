@@ -27,7 +27,7 @@ import (
 // the common case is a plain Go call.  A two-limb register expands to two
 // parameters / results.  A self tail call is lowered as a jump back to the
 // function entry instead, since Go performs no tail-call optimisation.
-func (g *generator) emitCall(c *code, fn *descFunction, x *bytecode.Call[word.Uint]) error {
+func (g *generator[W]) emitCall(c *code, fn *descFunction[W], x *bytecode.Call[W]) error {
 	callee, ok := g.funcByID[uint(x.Target)]
 	if !ok {
 		return fmt.Errorf("gogen: CALL to non-function module id %d", x.Target)
@@ -238,6 +238,6 @@ func (g *generator) emitCall(c *code, fn *descFunction, x *bytecode.Call[word.Ui
 
 // calleeOutput returns the register id of the callee's i-th output register
 // (outputs follow inputs in the register file).
-func calleeOutput(callee *descFunction, i int) regId {
+func calleeOutput[W word.Word[W]](callee *descFunction[W], i int) regId {
 	return regId(callee.NumInputs() + uint(i))
 }

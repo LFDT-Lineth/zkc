@@ -18,7 +18,6 @@ import (
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // operand is a value read rendered as Go expression(s), together with what the
@@ -68,7 +67,7 @@ func (o operand) hiOr0() string {
 // the n elements the context compares against (e.g. the constant zero is an
 // empty vector); it is then zero-extended at the front, mirroring the
 // reference semantics (see bytecode.asBigInt).
-func (g *generator) operand(fn *descFunction, op bytecode.Operand[word.Uint], n uint) ([]operand, error) {
+func (g *generator[W]) operand(fn *descFunction[W], op bytecode.Operand[W], n uint) ([]operand, error) {
 	if op.IsRegisterVector() {
 		return g.registerOperands(fn, op.AsRegisters())
 	}
@@ -86,12 +85,7 @@ func (g *generator) operand(fn *descFunction, op bytecode.Operand[word.Uint], n 
 	}
 
 	for i, c := range consts {
-		o, err := constOperand(c)
-		if err != nil {
-			return nil, err
-		}
-
-		out[pad+uint(i)] = o
+		out[pad+uint(i)] = constOperand(c)
 	}
 
 	return out, nil
@@ -107,7 +101,7 @@ func (g *generator) operand(fn *descFunction, op bytecode.Operand[word.Uint], n 
 // values — the reference machine zero-initialises frames and never installs
 // their nominal constant, so they are NOT folded to literals here (their
 // interval does that, soundly, instead).
-func (g *generator) registerOperand(fn *descFunction, id regId) (operand, error) {
+func (g *generator[W]) registerOperand(fn *descFunction[W], id regId) (operand, error) {
 	w, err := g.regWidth(fn, id)
 	if err != nil {
 		return operand{}, err
@@ -130,7 +124,7 @@ func (g *generator) registerOperand(fn *descFunction, id regId) (operand, error)
 	return op, nil
 }
 
-func (g *generator) registerOperands(fn *descFunction, ids []regId) ([]operand, error) {
+func (g *generator[W]) registerOperands(fn *descFunction[W], ids []regId) ([]operand, error) {
 	out := make([]operand, len(ids))
 
 	for i, id := range ids {

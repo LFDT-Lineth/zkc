@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // On the word.Uint machine arithmetic is exact — accumulation never overflows
@@ -33,7 +32,7 @@ import (
 //   - beyond 2^128: a clean "unsupported" error.
 
 // emitArith dispatches the ARITH operations (the vector-target instructions).
-func (g *generator) emitArith(c *code, fn *descFunction, x *bytecode.Arith[word.Uint]) error {
+func (g *generator[W]) emitArith(c *code, fn *descFunction[W], x *bytecode.Arith[W]) error {
 	store, err := g.buildStore(fn, x.Target)
 	if err != nil {
 		return err
@@ -44,10 +43,7 @@ func (g *generator) emitArith(c *code, fn *descFunction, x *bytecode.Arith[word.
 		return err
 	}
 
-	konst, err := constOperand(x.Constant)
-	if err != nil {
-		return err
-	}
+	konst := constOperand(x.Constant)
 
 	switch x.Op {
 	case bytecode.OP_ADD:
@@ -95,7 +91,7 @@ func anyWide(ops []operand) bool {
 
 // emitAdd emits `target = const + Σ sources` (executeAdd: exact sum, then the
 // store decides).  Constant-zero terms add nothing and are dropped.
-func (g *generator) emitAdd(c *code, srcs []operand, konst operand, store storeView) error {
+func (g *generator[W]) emitAdd(c *code, srcs []operand, konst operand, store storeView) error {
 	terms := []operand{}
 	if !konst.isZero() {
 		terms = append(terms, konst)
@@ -184,7 +180,7 @@ func (g *generator) emitAdd(c *code, srcs []operand, konst operand, store storeV
 // interval-sharpened bounds — because that is what the reference interpreter
 // encodes. The caller additionally applies the target width so all SUB
 // encodings behave consistently.
-func (g *generator) subWrapWidth(fn *descFunction, sources []regId, constant word.Uint) (uint, error) {
+func (g *generator[W]) subWrapWidth(fn *descFunction[W], sources []regId, constant W) (uint, error) {
 	lhs, err := g.regWidth(fn, sources[0])
 	if err != nil {
 		return 0, err
@@ -208,7 +204,7 @@ func (g *generator) subWrapWidth(fn *descFunction, sources []regId, constant wor
 
 // csubWrapWidth mirrors CalculateCSubBitwidth: the width of constant - sources.
 // bitwidth is the operation width, which bounds the constant
-func (g *generator) csubWrapWidth(fn *descFunction, sources []regId, constant word.Uint, bitwidth uint16,
+func (g *generator[W]) csubWrapWidth(fn *descFunction[W], sources []regId, constant W, bitwidth uint16,
 ) (uint, error) {
 	lhs := uint(constant.BigInt().BitLen())
 	rhsMax := big.NewInt(0)
@@ -229,13 +225,10 @@ func (g *generator) csubWrapWidth(fn *descFunction, sources []regId, constant wo
 
 // emitCSub emits `target = const - sources[0] - sources[1] - …`.
 // The constant is the minuend, including when it is zero.
-func (g *generator) emitCSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
-	var zero word.Uint
+func (g *generator[W]) emitCSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
+	var zero W
 
-	zeroOp, err := constOperand(zero)
-	if err != nil {
-		return err
-	}
+	zeroOp := constOperand(zero)
 	// emitSub subtracts srcs[1:] and a non-zero trailing constant from srcs[0].
 	// A zero trailing constant adds no further subtrahend, so this is
 	// const - every source, wrapped modulo 2^wrap.
@@ -248,7 +241,7 @@ func (g *generator) emitCSub(c *code, srcs []operand, konst operand, store store
 // (subtract-with-borrow) rather than trapping.  A wrapped value that exceeds
 // the target's total width still fails at the store, exactly as StoreAcross
 // does in the interpreter.
-func (g *generator) emitSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
+func (g *generator[W]) emitSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
 	minuend := srcs[0]
 
 	subtrahends := slices0(srcs[1:])
@@ -370,7 +363,7 @@ func (g *generator) emitSub(c *code, srcs []operand, konst operand, store storeV
 // emitMul emits `target = const · Π sources` (executeMul: exact product, then
 // the store decides).  The constant leads the factor list, matching the
 // oracle's evaluation order, and is dropped when it is the identity.
-func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeView) error {
+func (g *generator[W]) emitMul(c *code, srcs []operand, konst operand, store storeView) error {
 	factors := []operand{}
 	if konst.val.Cmp(big.NewInt(1)) != 0 || len(srcs) == 0 {
 		factors = append(factors, konst)
@@ -476,7 +469,7 @@ func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeV
 // emitMulAdd emits `targets = Σ (coefficient · Π registers)`.
 //
 // The sum is accumulated in a lo/hi pair of uint64s.
-func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[word.Uint]) error {
+func (g *generator[W]) emitMulAdd(c *code, fn *descFunction[W], x *bytecode.MulAdd[W]) error {
 	store, err := g.buildStore(fn, x.Targets)
 	if err != nil {
 		return err
@@ -490,10 +483,7 @@ func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[wor
 	)
 
 	for _, t := range x.Terms {
-		konst, err := constOperand(t.Coefficient)
-		if err != nil {
-			return err
-		}
+		konst := constOperand(t.Coefficient)
 
 		srcs, err := g.registerOperands(fn, t.Factors)
 		if err != nil {
@@ -564,7 +554,7 @@ func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[wor
 
 // emitDivMod emits DIV / REM / divmod (executeDiv/Rem): a zero divisor fails,
 // otherwise each present target receives the plain Go quotient / remainder.
-func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[word.Uint]) error {
+func (g *generator[W]) emitDivMod(c *code, fn *descFunction[W], x *bytecode.DivMod[W]) error {
 	lhs, err := g.registerOperand(fn, x.Dividend)
 	if err != nil {
 		return err
@@ -573,7 +563,7 @@ func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[wor
 	var rhs operand
 
 	if x.Divisor.IsConstant() {
-		rhs, err = constOperand(x.Divisor.AsConstant())
+		rhs = constOperand(x.Divisor.AsConstant())
 	} else {
 		rhs, err = g.registerOperand(fn, x.Divisor.AsRegister())
 	}
@@ -619,7 +609,7 @@ func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[wor
 // value with sources[0] in the least-significant bits (executeCat), which is
 // then stored across the (possibly multi-limb) target.  Widths are the
 // declared register widths, and each source is known to fit its width.
-func (g *generator) emitConcat(c *code, fn *descFunction, x *bytecode.Cat[word.Uint]) error {
+func (g *generator[W]) emitConcat(c *code, fn *descFunction[W], x *bytecode.Cat[W]) error {
 	store, err := g.buildStore(fn, x.Targets)
 	if err != nil {
 		return err
@@ -730,7 +720,7 @@ func (l limb) lo() string {
 
 func (l limb) hiName() string { return l.reg + "_1" }
 
-func (g *generator) limbOf(fn *descFunction, id regId) (limb, error) {
+func (g *generator[W]) limbOf(fn *descFunction[W], id regId) (limb, error) {
 	w, err := g.regWidth(fn, id)
 	if err != nil {
 		return limb{}, err
@@ -775,7 +765,7 @@ func (s storeView) noWideLimb() error {
 }
 
 // buildStore translates a target register vector into a storeView.
-func (g *generator) buildStore(fn *descFunction, regs []regId) (storeView, error) {
+func (g *generator[W]) buildStore(fn *descFunction[W], regs []regId) (storeView, error) {
 	if len(regs) == 1 {
 		l, err := g.limbOf(fn, regs[0])
 		if err != nil {
@@ -803,7 +793,7 @@ func (g *generator) buildStore(fn *descFunction, regs []regId) (storeView, error
 
 // storeValue is the store entry point: it dispatches on the value's form
 // (exact / narrow expression / lo-hi pair) and the target's shape.
-func (g *generator) storeValue(c *code, store storeView, op operand) error {
+func (g *generator[W]) storeValue(c *code, store storeView, op operand) error {
 	switch {
 	case op.val != nil && !op.wide() && !store.hasWideLimb():
 		g.storeKnown(c, store, op.val)
@@ -847,7 +837,7 @@ func (g *generator) storeValue(c *code, store storeView, op operand) error {
 
 // assignSingle stores a narrow (uint64) value into a single register,
 // width-checked; a wide target register zeroes its high limb.
-func (g *generator) assignSingle(c *code, l limb, op operand) {
+func (g *generator[W]) assignSingle(c *code, l limb, op operand) {
 	if l.width > 64 {
 		c.linef("%s, %s = %s, 0", l.lo(), l.hiName(), op.expr)
 		g.iv.assign(l.id, op.max)
@@ -862,7 +852,7 @@ func (g *generator) assignSingle(c *code, l limb, op operand) {
 
 // storeNamed distributes an already-named narrow uint64 variable into the
 // target.  The variable is consumed (shifted) by a multi-register store.
-func (g *generator) storeNamed(c *code, store storeView, op operand) error {
+func (g *generator[W]) storeNamed(c *code, store storeView, op operand) error {
 	if store.single != nil {
 		g.assignSingle(c, *store.single, op)
 		return nil
@@ -903,7 +893,7 @@ func (g *generator) storeNamed(c *code, store storeView, op operand) error {
 // the width check resolves statically.  A multi-register store with a wide
 // limb is not reachable for known values (such stores arise from destructuring
 // runtime pairs), so storeValue routes those through storePair instead.
-func (g *generator) storeKnown(c *code, store storeView, val *big.Int) {
+func (g *generator[W]) storeKnown(c *code, store storeView, val *big.Int) {
 	if store.single != nil {
 		l := *store.single
 		if l.width > 64 {
@@ -955,7 +945,7 @@ func exactWide(v *big.Int) operand {
 
 // storePair distributes a lo/hi pair (named exactly `lo` and `hi`, in scope)
 // across the target, mirroring storeAcross over a 128-bit value.
-func (g *generator) storePair(c *code, store storeView, bound *big.Int) error {
+func (g *generator[W]) storePair(c *code, store storeView, bound *big.Int) error {
 	checked := !fits(bound, store.total)
 
 	if store.single != nil {
