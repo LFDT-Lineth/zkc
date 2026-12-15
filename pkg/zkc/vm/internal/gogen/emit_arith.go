@@ -474,8 +474,8 @@ func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeV
 }
 
 // emitMulAdd emits `targets = Σ (coefficient · Π registers)`.
-// Each term is accumulated into a lo/hi pair, computed modulo 2^128:
-// register splitting guarantees the sum fits the machine bandwidth, so the pair holds it exactly.
+//
+// The sum is accumulated in a lo/hi pair of uint64s.
 func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[word.Uint]) error {
 	store, err := g.buildStore(fn, x.Targets)
 	if err != nil {
@@ -517,6 +517,11 @@ func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[wor
 		}
 	}
 
+	if !fits(bound, 128) {
+		return fmt.Errorf("gogen: sum of products bound u%d exceeds 128 bits",
+			bound.BitLen())
+	}
+
 	if len(terms) == 0 {
 		return g.storeValue(c, store, exact(big.NewInt(0)))
 	}
@@ -535,6 +540,7 @@ func (g *generator) emitMulAdd(c *code, fn *descFunction, x *bytecode.MulAdd[wor
 			for i, f := range factors[1:] {
 				c.linef("p%dh, p%dl := bits.Mul64(tl, %s)", i, i, f.expr)
 
+				// th·f.hi has weight 2^128: zero, since the product is below 2^128.
 				if f.wide() {
 					c.linef("th = th*%s + tl*%s + p%dh", f.expr, f.hi, i)
 				} else {
