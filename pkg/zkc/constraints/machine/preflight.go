@@ -215,9 +215,11 @@ type preFlightRecorder[W vm.Word[W], F field.Element[F]] struct {
 }
 
 // newPreFlightRecorder constructs a new preflight recorder from the given
-// program.  This constructs an appropriate bytecode interpreter for executing
-// the underlying program with breakpoints for each global function, thereby
-// allowing their bus interactions to be recorded.
+// program and schema.  This allocates a mailbox builder for each global
+// function (identified by its mailbox module in the schema), into which bus
+// interactions are subsequently recorded.  Observe that the caller is
+// responsible for registering breakpoints on the global functions, and for
+// calling recordInteraction() when they trigger.
 func newPreFlightRecorder[W vm.Word[W], F field.Element[F]](program vm.Program[W], schema sc.Schema[F],
 ) preFlightRecorder[W, F] {
 	var (
@@ -226,8 +228,8 @@ func newPreFlightRecorder[W vm.Word[W], F field.Element[F]](program vm.Program[W
 		width   uint
 		mboxes  = make([]sc.ModuleId, schema.Width())
 	)
-	// Configure breakpoints for all global functions (since only these have bus
-	// interactions).
+	// Allocate mailbox builders for all global functions (since only these
+	// have bus interactions).
 	for mid, m := range modules {
 		if f, ok := m.(*vm.Function[W]); ok && f.Kind().IsGlobal() {
 			var (
@@ -353,12 +355,10 @@ func convertModule[W vm.Word[W], F Element[F]](field field.Config, prMod vm.Modu
 	// Transcribe input / output registers
 	for _, reg := range sourceRegs {
 		var (
+			from  = trMod.Descriptor().Columns[offset : offset+reg.nlimbs]
 			nCols = splitSourceDescriptor(field, reg.name, reg.bitwidth)
-			nData = splitColumnData[W, F](nCols, trMod.Columns(offset, offset+reg.nlimbs))
+			nData = trace.Repack[W, F](from, nCols, trMod.Columns(offset, offset+reg.nlimbs))
 		)
-		// Reverse in place so as to ensure that most-significant limb comes first.
-		array.ReverseInPlace(nCols)
-		array.ReverseInPlace(nData)
 		//
 		columns = append(columns, nCols...)
 		data = append(data, nData...)
@@ -370,7 +370,7 @@ func convertModule[W vm.Word[W], F Element[F]](field field.Config, prMod vm.Modu
 		var col = trMod.Descriptor().Columns[id]
 		//
 		columns = append(columns, col)
-		data = append(data, convertColumnData[W, F](trMod.Column(id), col.Bitwidth.Unwrap()))
+		data = append(data, trace.Convert[W, F](trMod.Column(id), col.Bitwidth.Unwrap()))
 	}
 	// Sort module (for now)
 	array.LexicographicSort(data...)
@@ -378,8 +378,9 @@ func convertModule[W vm.Word[W], F Element[F]](field field.Config, prMod vm.Modu
 	return trace.NewModule(trace.NewModuleDescriptor(trMod.Name(), columns), array.Map(data, build)...)
 }
 
-// Split given column descriptor into limb descriptors organised with the least
-// significant limb coming first.
+// Split given column descriptor into limb descriptors organised with the most
+// significant limb coming first (i.e. matching the layout of limbs within a
+// module).
 func splitSourceDescriptor(field field.Config, name string, bitwidth util.Option[uint]) []trace.ColumnDescriptor {
 	var limbWidths []uint
 	// Handle native field case first
@@ -395,144 +396,16 @@ func splitSourceDescriptor(field field.Config, name string, bitwidth util.Option
 		// than one limb.  This includes zero-width columns, which have no limbs.
 		return []trace.ColumnDescriptor{trace.NewColumnDescriptor(name, bitwidth)}
 	}
-	//
-	return array.Map(limbWidths, func(i uint, bitwidth uint) trace.ColumnDescriptor {
+	// Construct limbs with least significant first
+	limbs := array.Map(limbWidths, func(i uint, bitwidth uint) trace.ColumnDescriptor {
 		var name = fmt.Sprintf("%s'%d", name, i)
 		//
 		return trace.NewColumnDescriptor(name, util.Some(bitwidth))
 	})
-}
-
-// Split given data according to the given column descriptors (which are
-// organised in with the least significant limb coming first).  A native column
-// (i.e. one without a bitwidth) is never split, hence is converted directly.
-func splitColumnData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, data []array.Array[W],
-) []array.MutArray[F] {
-	var native = len(cols) == 1 && cols[0].Bitwidth.IsEmpty()
-	// Determine whether native or non-native case.
-	if native {
-		return []array.MutArray[F]{convertColumnData[W, F](data[0], math.MaxUint)}
-	}
+	// Reverse so most significant comes first
+	array.ReverseInPlace(limbs)
 	//
-	return repackFixedColumnsData[W, F](cols, data)
-}
-
-// convertColumnData converts a column that does not need to be repacked.
-func convertColumnData[W vm.Word[W], F Element[F]](data array.Array[W], width uint) array.MutArray[F] {
-	var column = array.Alloc[F](width)
-	//
-	for row := range data.Len() {
-		column = column.Append(wordToElement[W, F](data.Get(row)))
-	}
-	//
-	return column
-}
-
-// Repack fixed-width columns from execution order (most significant first)
-// into target field columns (least significant first). The two layouts cover
-// the same bits but can have different boundaries.
-func repackFixedColumnsData[W vm.Word[W], F Element[F]](cols []trace.ColumnDescriptor, arr []array.Array[W],
-) []array.MutArray[F] {
-	var (
-		out = make([]array.MutArray[F], len(cols))
-		p   = fixedColumnRepacker[W, F]{columns: arr, height: arr[0].Len()}
-	)
-	//
-	for i, col := range cols {
-		out[i] = p.repack(col.Bitwidth.Unwrap())
-	}
-	//
-	return out
-}
-
-// fixedColumnRepacker consumes source bits from least to most significant.
-// The last remaining column contains the next bit, at offset from its low end.
-type fixedColumnRepacker[W vm.Word[W], F Element[F]] struct {
-	columns []array.Array[W]
-	height  uint
-	offset  uint
-	parts   []fixedColumnPart[W, F]
-}
-
-// repack builds a target column from the next width bits of each source row.
-func (p *fixedColumnRepacker[W, F]) repack(width uint) array.MutArray[F] {
-	if width == 0 {
-		var zero F
-		//
-		return array.NewConstantArray(p.height, 0, zero)
-	}
-	// Aligned columns need neither bit extraction nor field arithmetic.
-	first := p.take(width)
-	if first.offset == 0 && first.width == width && first.column.BitWidth() == width {
-		return convertColumnData[W, F](first.column, width)
-	}
-	// Determine once which source bits contribute to the rest of this column.
-	parts := p.takeRest(first.width, width)
-	//
-	return buildFixedColumn(width, p.height, first, parts)
-}
-
-// take consumes up to width bits from one source column.
-func (p *fixedColumnRepacker[W, F]) take(width uint) fixedColumnPart[W, F] {
-	for {
-		var (
-			last   = len(p.columns) - 1
-			column = p.columns[last]
-			n      = min(width, column.BitWidth()-p.offset)
-			part   = fixedColumnPart[W, F]{column: column, offset: p.offset, width: n}
-		)
-		// Advance past exhausted columns, including zero-width columns.
-		p.offset += n
-		if p.offset == column.BitWidth() {
-			p.columns = p.columns[:last]
-			p.offset = 0
-		}
-		//
-		if n != 0 {
-			return part
-		}
-	}
-}
-
-// takeRest plans the higher parts of a target column, reusing scratch storage.
-func (p *fixedColumnRepacker[W, F]) takeRest(offset, width uint) []fixedColumnPart[W, F] {
-	p.parts = p.parts[:0]
-	for offset < width {
-		part := p.take(width - offset)
-		part.factor = field.TwoPowN[F](offset)
-		p.parts = append(p.parts, part)
-		offset += part.width
-	}
-	//
-	return p.parts
-}
-
-type fixedColumnPart[W vm.Word[W], F Element[F]] struct {
-	column array.Array[W]
-	offset uint
-	width  uint
-	factor F
-}
-
-func (p fixedColumnPart[W, F]) element(row uint) F {
-	return wordToElement[W, F](p.column.Get(row).Shr64(uint64(p.offset)).Slice(p.width))
-}
-
-func buildFixedColumn[W vm.Word[W], F Element[F]](width, height uint, first fixedColumnPart[W, F],
-	parts []fixedColumnPart[W, F],
-) array.MutArray[F] {
-	var column = array.Alloc[F](width)
-	// Each shifted part and their sum fit the target column's declared width.
-	for row := range height {
-		value := first.element(row)
-		for _, p := range parts {
-			value = value.Add(p.element(row).Mul(p.factor))
-		}
-		//
-		column = column.Append(value)
-	}
-	//
-	return column
+	return limbs
 }
 
 // Reconstruct the mapping of source-level registers onto the actual registers
@@ -577,17 +450,4 @@ type sourceRegister struct {
 	name     string
 	bitwidth util.Option[uint]
 	nlimbs   uint
-}
-
-// Convert a word into a field element, assuming its value is below the field
-// modulus.  Values which fit within 64 bits avoid the (allocating) byte
-// conversion.
-func wordToElement[W vm.Word[W], F Element[F]](value W) F {
-	var element F
-	//
-	if value.FitsWithin(64) {
-		return element.SetUint64(value.Uint64())
-	}
-	//
-	return element.SetBytes(value.Bytes())
 }

@@ -142,10 +142,6 @@ type BinaryProgram[W Word[W]] = encoding.Binary[W]
 // bytecode, and is primarily for debugging and validation.
 type BytecodeEnvironment[W Word[W]] = bytecode.Environment[W]
 
-// LimbsMap clarifies how registers in the higher machine are mapped down onto
-// those in the lower machine.
-type LimbsMap[W Word[W]] = descriptor.LimbsMap[W]
-
 // Failure indicates a recognised machine failure arose, such as attempting to
 // execute a fail instruction.  Such a machine failure is distinct from some
 // kind of internal failure which is not expected to even happen (i.e. unless

@@ -162,7 +162,8 @@ func (tb TraceConfig) Parallelism() bool {
 	return tb.parallel
 }
 
-// ShardingStrategy returns the padding strategy configured for this builder.
+// ShardingStrategy returns the sharding strategy configured for this builder
+// (if any).
 func (tb TraceConfig) ShardingStrategy() util.Option[ShardingStrategy] {
 	return tb.shardingStrategy
 }

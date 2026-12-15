@@ -284,9 +284,9 @@ func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.Executi
 // modules that interact with the bus; (ii) columns in those modules which are
 // used for message sends / receives.
 //
-// NOTE: at this time, only the sharded function results in bus messages.
-// Therefore, this always generates the full trace of that function --- and
-// nothing else.
+// NOTE: at this time, only global functions result in bus messages.
+// Therefore, this generates the mailbox of every global function (i.e. the
+// messages sent to / received by that function) --- and nothing else.
 func (p *BinaryFile[F, W]) PreFlight(input map[string]bit.Array, config vm.TraceConfig,
 ) (output map[string]bit.Array, data util.Option[trace.LazyTrace[F]], errs []error) {
 	var (

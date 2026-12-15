@@ -78,7 +78,7 @@ type RegisterName struct {
 // limb identifier.
 func NewRegisterName(base string, limb util.Option[uint]) RegisterName {
 	// Sanity check base does not represent a split register name.
-	util.Assert(!strings.Contains(base, "'"), "invalid register name")
+	util.Assert(!strings.Contains(base, "'"), "invalid register name \"%s\"", base)
 	return RegisterName{base, limb}
 }
 
