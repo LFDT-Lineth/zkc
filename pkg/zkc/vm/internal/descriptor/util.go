@@ -12,7 +12,6 @@
 package descriptor
 
 import (
-	"fmt"
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -55,13 +54,10 @@ func AreLimbsSorted[W word.Word[W]](limbs []Register[W]) bool {
 			if limb == 0 {
 				continue
 			} else if i+1 >= len(limbs) {
-				fmt.Printf("Fell off the end\n")
 				return false
 			} else if ip1 := limbs[i+1].Name(); ip1.Base() != base || ip1.Index().IsEmpty() {
-				fmt.Printf("GOT(1) %s, %s\n", ith.String(), ip1.String())
 				return false
 			} else if nlimb := ip1.Index().Unwrap(); limb-1 != nlimb {
-				fmt.Printf("GOT(2) %s, %s\n", ith.String(), ip1.String())
 				return false
 			}
 			// Continue

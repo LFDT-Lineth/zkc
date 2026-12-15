@@ -137,6 +137,8 @@ type Interpreter[W word.Word[W]] struct {
 	// machine state, etc.  Finally, the breakpointHandler function may
 	// "interrupt" the interpreter's execution by returning true.
 	breakpointHandler func(uint32, bool) (interrupt bool)
+	// Optional callback invoked exactly once when the machine boots.
+	bootHandler func()
 	// Optional callback invoked whenever a machine failure arises.  This is
 	// typically used to allow some additional processing in this case.
 	failureHandler func()
@@ -236,6 +238,9 @@ func New[W word.Word[W]](program descriptor.Program[W], tracing bool) *Interpret
 		// Default breakpoint handler is a no-op.  A real handler can be installed via
 		// WithBreakpointHandler.
 		breakpointHandler: func(uint32, bool) bool { return false },
+		// Default boot handler is a no-op.  A real handler can be installed via
+		// WithBootHandler.
+		bootHandler: func() {},
 		// Default failure handler is a no-op.  A real handler can be installed
 		// via WithFailureHandler.
 		failureHandler: func() {},
@@ -280,6 +285,15 @@ func (p *Interpreter[W]) WithBreakpointHandler(handler func(uint32, bool) bool) 
 	return p
 }
 
+// WithBootHandler configures a handler to be triggered upon successful machine
+// boot.
+func (p *Interpreter[W]) WithBootHandler(handler func()) *Interpreter[W] {
+	//
+	p.bootHandler = handler
+	//
+	return p
+}
+
 // WithFailureHandler configures a handler to be triggered upon machine failure.
 func (p *Interpreter[W]) WithFailureHandler(handler func()) *Interpreter[W] {
 	//
@@ -302,6 +316,8 @@ func (p *Interpreter[W]) Boot(fun string, input map[string][]W) (err error) {
 	p.Reset(fid)
 	// initialise memory
 	p.initialise(input)
+	// call boot handler
+	p.bootHandler()
 	//
 	return err
 }

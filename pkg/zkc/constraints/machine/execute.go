@@ -85,61 +85,50 @@ func (p Executor[W]) BootAndExecute(inputs map[string]bit.Array,
 func checkpointWithInterpreter[W vm.Word[W]](pr vm.Program[W], in map[string]bit.Array, strategy vm.CheckPointer,
 ) (output map[string]bit.Array, traceable bool, errors []error) {
 	var (
-		err           error
-		bootId, funId uint16
-		bootOK        bool
-		steps         uint64
-		stats         = util.NewPerfStats()
+		err         error
+		funId       uint16
+		steps       uint64
+		stats       = util.NewPerfStats()
+		nShardSteps uint64
+		clocked     = strategy.Clock()
 		// record how many checkpoints
 		nCheckpoints uint
 	)
 	// Locate the function whose calls are to be checkpointed.
-	if bootId, bootOK = pr.HasModule("main"); !bootOK {
-		return nil, false, []error{fmt.Errorf("missing boot function \"main\"")}
-	} else if funId, err = pr.BindGlobal(strategy.Pivot()); err != nil {
+	if funId, err = pr.BindGlobal(strategy.Pivot()); err != nil {
 		return nil, false, []error{err}
 	}
-	// Register a breakpoint at both the boot and shard function's entry, and
-	// build an interpreter around this.
-	bci := vm.NewBytecodeInterpreter(pr.BreakPoint(bootId, 0).BreakPoint(funId, 0))
-	// Write a checkpoint as a hex string, one per line.  The counter governs how
-	// frequently this actually fires: it triggers every interval entries of fn.
-	bci.WithBreakpointHandler(createCheckpointHandler(strategy, bci))
-	// Run the program
-	output, traceable, steps, errors = vm.BootAndExecute(pr, bci, in, math.MaxUint64)
-	// Log stats
-	stats.Log(fmt.Sprintf("Machine execution (%d steps, %d checkpoints)", steps, nCheckpoints))
-	// Done
-	return output, traceable, errors
-}
-
-func createCheckpointHandler[W vm.Word[W]](strategy vm.CheckPointer, bci *vm.Interpreter[W]) func(uint32, bool) bool {
-	var (
-		booting = true
-		// record how many checkpoints
-		nCheckpoints uint
-		nShardSteps  uint64
-		clocked      = strategy.Clock()
-	)
-	//
-	return func(_ uint32, entry bool) bool {
-		// Only record once every interval-th invocation of fn.
-		if entry && (booting || clocked()) {
+	// Register a breakpoint at shard function's entry, and build an interpreter
+	// around this.
+	bci := vm.NewBytecodeInterpreter(pr.BreakPoint(funId, 0))
+	// Install boot handler
+	bci.WithBootHandler(func() {
+		strategy.CheckPoint(0, bci.CheckPoint())
+		// Increase count of checkpoints
+		nCheckpoints++
+	})
+	// Boot is a separate event, even when main is also the pivot.
+	bci.WithBreakpointHandler(func(_ uint32, entry bool) bool {
+		if entry && clocked() {
 			// Apply next checkpoint
 			strategy.CheckPoint(nShardSteps+1, bci.CheckPoint())
 			// Increase count of checkpoints
 			nCheckpoints++
 			// Reset shard steps
 			nShardSteps = 0
-			// Booting only holds for first breakpoint
-			booting = false
 		} else if entry {
 			// Count step towards current shard.
 			nShardSteps++
 		}
 		// Don't interrupt
 		return false
-	}
+	})
+	// Run the program
+	output, traceable, steps, errors = vm.BootAndExecute(pr, bci, in, math.MaxUint64)
+	// Log stats
+	stats.Log(fmt.Sprintf("Machine execution (%d steps, %d checkpoints)", steps, nCheckpoints))
+	// Done
+	return output, traceable, errors
 }
 
 // checkpointWithGogen executes the given program by generating native

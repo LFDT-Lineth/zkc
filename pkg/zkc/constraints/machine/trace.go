@@ -80,12 +80,15 @@ func NewTracer[W vm.Word[W], F Element[F], E vm.Word[E]](config vm.TraceConfig,
 // unexpected fields).
 func (p Tracer[W, F, E]) BootAndTrace(inputs map[string]bit.Array,
 ) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
+	var shards []ShardDescriptor
 	// Check whether we have a sharding strategy
 	if p.config.ShardingStrategy().IsEmpty() {
 		return p.bootAndTraceUnsharded(inputs)
 	}
 	// apply sharding strategy
-	outputs, shards, errors := p.bootAndShard(inputs)
+	if outputs, shards, errors = p.bootAndShard(inputs); shards == nil {
+		return outputs, util.None[trace.LazyTrace[F]](), errors
+	}
 	// Perform tracing in parallel (or sequentially)
 	futures := p.traceCheckPoints(shards, vm.IndexOutputs(p.tracingProgram, outputs))
 	// Done
