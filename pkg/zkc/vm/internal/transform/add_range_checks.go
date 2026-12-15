@@ -30,10 +30,13 @@ const (
 	// RANGE_MODULE_PREFIX is the prefix of the name of every range module: the
 	// range module for a width N is named "$range_uN".
 	RANGE_MODULE_PREFIX = "$range_u"
+)
+
+var (
 	// RANGE_VALUE_NAME is the name of the column of a range module holding the
 	// values in range.  This is the lookup recipient, so callers wiring the
 	// (deferred) lookups can rely on a single, uniform target name.
-	RANGE_VALUE_NAME = "value"
+	RANGE_VALUE_NAME = descriptor.BaseRegisterName("value")
 )
 
 // RangeSplit records how a width too wide for a static range table is

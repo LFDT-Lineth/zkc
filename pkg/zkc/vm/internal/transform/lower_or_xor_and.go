@@ -382,11 +382,11 @@ func newBitwiseTable[W Word[W]](width uint) descriptor.Module[W] {
 		rows     = uint64(1) << (2 * width)
 		contents = make([]W, 0, rows*uint64(len(bitwiseOps)))
 		regs     = []Register[W]{
-			descriptor.NewInputRegister("a", util.Some(width), padding),
-			descriptor.NewInputRegister("b", util.Some(width), padding),
-			descriptor.NewOutputRegister("and", util.Some(width), padding),
-			descriptor.NewOutputRegister("or", util.Some(width), padding),
-			descriptor.NewOutputRegister("xor", util.Some(width), padding),
+			descriptor.NewInputRegister(descriptor.BaseRegisterName("a"), util.Some(width), padding),
+			descriptor.NewInputRegister(descriptor.BaseRegisterName("b"), util.Some(width), padding),
+			descriptor.NewOutputRegister(descriptor.BaseRegisterName("and"), util.Some(width), padding),
+			descriptor.NewOutputRegister(descriptor.BaseRegisterName("or"), util.Some(width), padding),
+			descriptor.NewOutputRegister(descriptor.BaseRegisterName("xor"), util.Some(width), padding),
 		}
 	)
 	//
@@ -421,8 +421,9 @@ func newBitwiseHelperBuilder[W Word[W]](width uint) *bitwiseHelperBuilder[W] {
 	)
 
 	for i := range inputs {
-		base = append(base, descriptor.NewInputRegister(
-			fmt.Sprintf("arg%d", i+1), util.Some(width), padding))
+		var name = descriptor.BaseRegisterName(fmt.Sprintf("arg%d", i+1))
+
+		base = append(base, descriptor.NewInputRegister(name, util.Some(width), padding))
 	}
 	// One output per operation, in bitwiseOps order (immediately after the
 	// inputs, matching how a call binds callee outputs).
@@ -479,7 +480,7 @@ func (p *bitwiseHelperBuilder[W]) newComputed(prefix string, width uint) bytecod
 	var padding W
 
 	id := bytecode.RegisterId(len(p.base))
-	name := fmt.Sprintf("%s_$%d", prefix, p.nextTmp)
+	name := descriptor.BaseRegisterName(fmt.Sprintf("%s_$%d", prefix, p.nextTmp))
 	p.base = append(p.base, descriptor.NewComputedRegister(name, util.Some(width), padding))
 	p.nextTmp++
 

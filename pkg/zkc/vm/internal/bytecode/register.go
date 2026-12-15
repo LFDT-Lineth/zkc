@@ -15,7 +15,9 @@ package bytecode
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
 	"math"
+	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -59,6 +61,45 @@ func (p Type) Cmp(other Type) int {
 	return p.underlying.Cmp(other.underlying)
 }
 
+// RegisterName provides a structured register name which includes an optional
+// limb identifier.  This allows to know which registers in a given module are
+// limbs generated from wider source-level registers, and which are not (i.e.
+// either source-level registers which did not require splitting, or those added
+// after splitting, etc).  The primary purpose of the structured form is to
+// enable the reconstruction of a "limb mapping" for a given module.
+type RegisterName struct {
+	// Source-level name of this register
+	base string
+	// Limb index of this register
+	limb util.Option[uint]
+}
+
+// NewRegisterName constructs a register name from a base string and an optional
+// limb identifier.
+func NewRegisterName(base string, limb util.Option[uint]) RegisterName {
+	// Sanity check base does not represent a split register name.
+	util.Assert(!strings.Contains(base, "'"), "invalid register name")
+	return RegisterName{base, limb}
+}
+
+// Base returns the base component of this register name.
+func (p RegisterName) Base() string {
+	return p.base
+}
+
+// Index returns the optional limb identifier of this register name.
+func (p RegisterName) Index() util.Option[uint] {
+	return p.limb
+}
+
+func (p RegisterName) String() string {
+	if p.limb.IsEmpty() {
+		return p.base
+	}
+	//
+	return fmt.Sprintf("%s'%d", p.base, p.limb.Unwrap())
+}
+
 // Register represents an individual register in a module that, eventually, will
 // be mapped to one (or more) columns in the trace.  Likewise, a single register
 // can end up being mapped across multiple columns as a result of register
@@ -69,7 +110,7 @@ type Register[W word.Word[W]] struct {
 	// Kind of register (input / output)
 	kind Type
 	// Given name of this register.
-	name string
+	name RegisterName
 	// Bitwidth holds the bitwidth of word registers, otherwise is empty (for
 	// field registers).
 	bitwidth util.Option[uint]
@@ -78,7 +119,8 @@ type Register[W word.Word[W]] struct {
 }
 
 // NewRegister constructs a new register descriptor.
-func NewRegister[W word.Word[W]](kind Type, name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewRegister[W word.Word[W]](kind Type, name RegisterName, bitwidth util.Option[uint], padding W,
+) Register[W] {
 	if bitwidth.HasValue() && bitwidth.Unwrap() == math.MaxUint {
 		panic("invalid register bitwidth")
 	} else if kind.rangeChecked && bitwidth.IsEmpty() {
@@ -153,7 +195,7 @@ func (p Register[W]) IsZeroWidth() bool {
 }
 
 // Name returns the  name of this register
-func (p Register[W]) Name() string {
+func (p Register[W]) Name() RegisterName {
 	return p.name
 }
 
@@ -175,12 +217,46 @@ func (p Register[W]) ToRawRegister[F field.Element[F]]() register.Register[F] {
 	// Copy padding
 	padding = padding.SetBytes(p.padding.BigInt().Bytes())
 	//
-	return register.New(p.kind.underlying, p.Name(), bitwidth, padding)
+	return register.New(p.kind.underlying, p.Name().String(), bitwidth, padding)
 }
 
 // ============================================================================
 // Encoding / Decoding
 // ============================================================================
+
+// GobEncode writes the base name followed by the optional limb index.
+func (p RegisterName) GobEncode() ([]byte, error) {
+	var buffer bytes.Buffer
+
+	gobEncoder := gob.NewEncoder(&buffer)
+	if err := gobEncoder.Encode(p.base); err != nil {
+		return nil, err
+	}
+
+	if err := gobEncoder.Encode(&p.limb); err != nil {
+		return nil, err
+	}
+
+	return buffer.Bytes(), nil
+}
+
+// GobDecode reads a base name and optional limb index written by GobEncode.
+func (p *RegisterName) GobDecode(data []byte) error {
+	var name RegisterName
+
+	gobDecoder := gob.NewDecoder(bytes.NewReader(data))
+	if err := gobDecoder.Decode(&name.base); err != nil {
+		return err
+	}
+
+	if err := gobDecoder.Decode(&name.limb); err != nil {
+		return err
+	}
+
+	*p = name
+
+	return nil
+}
 
 // GobEncode marshals this register descriptor.  All of the register's fields
 // are unexported, so an explicit encoding is required (gob would otherwise skip

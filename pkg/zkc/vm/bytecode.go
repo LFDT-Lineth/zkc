@@ -58,6 +58,10 @@ type Register[W Word[W]] = descriptor.Register[W]
 // bytecode RegisterId).
 type RegisterId = bytecode.RegisterId
 
+// RegisterName provides a structured naming of registers which can, for
+// example, be used to identify the limbs mapping.
+type RegisterName = bytecode.RegisterName
+
 // DISCARD is a pseudo register id marking a discarded ("_") return value.
 const DISCARD = bytecode.DISCARD
 
@@ -138,6 +142,10 @@ type BinaryProgram[W Word[W]] = encoding.Binary[W]
 // bytecode, and is primarily for debugging and validation.
 type BytecodeEnvironment[W Word[W]] = bytecode.Environment[W]
 
+// LimbsMap clarifies how registers in the higher machine are mapped down onto
+// those in the lower machine.
+type LimbsMap[W Word[W]] = descriptor.LimbsMap[W]
+
 // Failure indicates a recognised machine failure arose, such as attempting to
 // execute a fail instruction.  Such a machine failure is distinct from some
 // kind of internal failure which is not expected to even happen (i.e. unless
@@ -191,24 +199,29 @@ func NewBytecodeFunction[W word.Word[W]](name string, kind FunctionKind, registe
 	return descriptor.NewFunction(name, registers, kind, effects, code)
 }
 
+// BaseRegisterName constructs an unsplit register name directly from a string.
+func BaseRegisterName(base string) RegisterName {
+	return descriptor.BaseRegisterName(base)
+}
+
 // NewComputedRegister constructs a computed register descriptor of the given
 // name and bit-width.  A bit-width of math.MaxUint yields a native (field)
 // register, which carries no fixed bit-width.
-func NewComputedRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewComputedRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	return descriptor.NewComputedRegister(name, bitwidth, padding)
 }
 
 // NewInputRegister constructs an input register descriptor of the given name
 // and bit-width.  A bit-width of math.MaxUint yields a native (field) register,
 // which carries no fixed bit-width.
-func NewInputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewInputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	return descriptor.NewInputRegister(name, bitwidth, padding)
 }
 
 // NewOutputRegister constructs an output register descriptor of the given name
 // and bit-width.  A bit-width of math.MaxUint yields a native (field) register,
 // which carries no fixed bit-width.
-func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewOutputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	return descriptor.NewOutputRegister(name, bitwidth, padding)
 }
 

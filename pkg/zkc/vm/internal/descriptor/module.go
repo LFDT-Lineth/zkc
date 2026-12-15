@@ -24,6 +24,9 @@ import (
 // named collection of registers, partitioned into inputs, outputs and
 // (internal) computed registers.  Both functions and memories are modules, and
 // this interface captures the register-related structure common to them.
+// Finally, it is worth noting that register limbs for input/output registers
+// are guaranteed to be ordered correctly.  However, internal registers are
+// subject to register allocation and may not be.
 type Module[W word.Word[W]] interface {
 	RegisterMap[W]
 	// IsFunction indicates whether this module is a callable function.
@@ -67,7 +70,16 @@ func newModuleBase[W word.Word[W]](name string, registers []Register[W]) moduleB
 	)
 	// Check registers sorted as: inputs, outputs then internal.
 	if !set.IsSorted(registers, func(r Register[W]) bytecode.Type { return r.Kind() }) {
-		panic("function registers ordered incorrectly")
+		panic("module registers ordered incorrectly")
+	}
+	// Check input/output register limbs are ordered correctly.  Unfortunately,
+	// we cannot check that other internal registers are ordered correctly,
+	// since they are subject to register allocation and may, in fact, not be
+	// ordered correctly.
+	if !AreLimbsSorted(registers[:numInputs]) {
+		panic("module input limbs ordered incorrectly")
+	} else if !AreLimbsSorted(registers[numInputs : numInputs+numOutputs]) {
+		panic("module output limbs ordered incorrectly")
 	}
 	// All good
 	return moduleBase[W]{name, registers, numInputs, numOutputs}
@@ -75,7 +87,7 @@ func newModuleBase[W word.Word[W]](name string, registers []Register[W]) moduleB
 
 // HasRegister checks whether a register with the given name exists and, if
 // so, returns its register identifier.  Otherwise, it returns false.
-func (p *moduleBase[W]) HasRegister(name string) util.Option[RegisterId] {
+func (p *moduleBase[W]) HasRegister(name RegisterName) util.Option[RegisterId] {
 	for i, r := range p.registers {
 		if r.Name() == name {
 			return util.Some(RegisterId(i))

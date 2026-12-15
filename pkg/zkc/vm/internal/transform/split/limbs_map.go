@@ -188,7 +188,7 @@ func (p limbsMap[W]) Name() string {
 }
 
 // HasRegister implementation for RegisterMap interface.
-func (p limbsMap[W]) HasRegister(name string) util.Option[RegisterId] {
+func (p limbsMap[W]) HasRegister(name descriptor.RegisterName) util.Option[RegisterId] {
 	for i, reg := range p.registers {
 		if reg.Name() == name {
 			return util.Some(util.Cast[RegisterId](uint(i)))
@@ -220,7 +220,7 @@ func (p limbsMap[W]) String() string {
 			builder.WriteString(",")
 		}
 		//
-		builder.WriteString(r.Name())
+		builder.WriteString(r.Name().String())
 		builder.WriteString("=>")
 		//
 		mapping := p.Limbs()
@@ -232,7 +232,7 @@ func (p limbsMap[W]) String() string {
 			//
 			j = j - 1
 			//
-			builder.WriteString(mapping[j].Name())
+			builder.WriteString(mapping[j].Name().String())
 		}
 	}
 	//

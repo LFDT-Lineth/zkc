@@ -199,7 +199,6 @@ var (
 
 var identifierStart lex.Scanner[rune] = lex.Or(
 	lex.Unit('_'),
-	lex.Unit('\''),
 	lex.Within('a', 'z'),
 	lex.Within('A', 'Z'))
 

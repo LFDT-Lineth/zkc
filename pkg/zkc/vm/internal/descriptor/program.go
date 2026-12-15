@@ -356,7 +356,7 @@ func (p moduleEnvironment[W]) HasModule(name string) util.Option[ModuleId] {
 
 // HasRegister checks whether a register with the given name exists and, if
 // so, returns its register identifier.  Otherwise, it returns false.
-func (p moduleEnvironment[W]) HasRegister(name string) util.Option[RegisterId] {
+func (p moduleEnvironment[W]) HasRegister(name RegisterName) util.Option[RegisterId] {
 	return p.modules[p.module].HasRegister(name)
 }
 
