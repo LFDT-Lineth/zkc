@@ -24,10 +24,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// allocatedRegisterNumerator marks the index of a freshly allocated register.
-// Allocate("b", ...) therefore names that register "b$N".
-const allocatedRegisterNumerator = "$"
-
 // Bytecode is a useful alias
 type Bytecode[W word.Word[W]] = bytecode.Bytecode[W]
 

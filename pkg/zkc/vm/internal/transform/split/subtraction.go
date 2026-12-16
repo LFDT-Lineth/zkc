@@ -24,10 +24,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// borrowRegisterPrefix names a borrow line allocated while splitting a
-// subtraction.  With allocatedRegisterNumerator it yields names such as "b$5".
-const borrowRegisterPrefix = "b"
-
 // partSub "partial sub" represents a subtraction created during splitting which
 // contributes towards the overall subtraction.
 type partSub[W word.Word[W]] struct {
@@ -282,14 +278,25 @@ func mapSubRhs[W word.Word[W]](rhs []util.Option[RegisterId], alloc Allocator[W]
 // and spliced into the current chunk's LHS and the next chunk's RHS.  The final
 // chunk is skipped since its overflow represents the top bits with no successor
 // to absorb it.
+//
+// If the final chunk holds only the sign bit, the preceding chunk writes its
+// borrow directly to the sign register and the final chunk is removed for efficiency.
 func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W]) []partSub[W] {
 	//
 	for i := range len(chunks) {
 		// u1 borrow lines are always required for subtraction.
 		if i+1 < len(chunks) {
+			// For the last but one chunk, if the last chunk is a sign bit
+			// use its sign register as the borrow instead of allocating a new one.
+			// and then drop the last chunk.
+			if i == len(chunks)-2 && isLastChunkSignBit(alloc, chunks[i+1]) {
+				chunks[i].targets = append(chunks[i].targets, chunks[i+1].targets[0])
+				// Drop the last chunk, as it was combined into the previous chunk.
+				return chunks[:i+1]
+			}
+			// Otherwise, allocate a new borrow line with name "b$N"
 			var (
-				// allocate new borrow line with name "b$N"
-				borrow = alloc.Allocate(borrowRegisterPrefix, util.Some[uint](1))
+				borrow = alloc.Allocate("b", util.Some[uint](1))
 			)
 			// insert borrow line
 			chunks[i].targets = append(chunks[i].targets, borrow)
@@ -328,25 +335,12 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 }
 
-// isBorrowSign reports whether chunk is a subtraction's sign bit and that bit
-// equals the incoming borrow:
-//
-//	sign = previous borrow
-//
-// The target must be a single u1 register, not coming from a register split.
-// The only source is the borrow inserted by insertSubBorrowLines, and the
-// constant is zero.
-func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
-	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && !alloc.Register(chunk.targets[0]).IsSplitLimb() &&
-		len(chunk.sources) == 1 && isSourceBorrow(alloc, chunk.sources[0]) &&
-		chunk.constant.Cmp64(0) == 0
-}
-
-// isSourceBorrow reports whether source is a borrow inserted by insertSubBorrowLines.
-// Those registers are allocated as "b$N" with width 1.
-func isSourceBorrow[W word.Word[W]](alloc Allocator[W], source RegisterId) bool {
-	var reg = alloc.Register(source)
-	//
-	return reg.Bitwidth().UnwrapOr(0) == 1 &&
-		strings.HasPrefix(reg.Name(), borrowRegisterPrefix+allocatedRegisterNumerator)
+// isLastChunkSignBit reports whether the final chunk holds only the sign bit.
+// Its sole target must be a u1 register, not coming from a register split.
+// As it is used before borrow insertion, the chunk must have no sources and 
+// a zero constant.
+func isLastChunkSignBit[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
+	return chunk.bitwidth == 1 && len(chunk.targets) == 1 &&
+		!alloc.Register(chunk.targets[0]).IsSplitLimb() &&
+		len(chunk.sources) == 0 && chunk.constant.Cmp64(0) == 0
 }
