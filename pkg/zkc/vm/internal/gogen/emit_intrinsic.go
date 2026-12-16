@@ -19,6 +19,7 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 )
 
@@ -102,25 +103,13 @@ func (g *generator[W]) emitIntrinsic(c *code, fn *descFunction[W], x *bytecode.I
 // multiword division path (emitWideDivision).
 func (g *generator[W]) emitDivHint(c *code, fn *descFunction[W], x *bytecode.Intrinsic[W]) error {
 	for _, source := range x.Sources {
-		width, err := g.operandWidth(fn, source)
-		if err != nil {
-			return err
-		}
-
-		if width > 64 {
+		if g.operandWidth(fn, source) > 64 {
 			return g.emitWideDivision(c, fn, x)
 		}
 	}
 
-	dividend, err := g.assembleIntrinsicOperand(fn, x.Sources[0])
-	if err != nil {
-		return err
-	}
-
-	divisor, err := g.assembleIntrinsicOperand(fn, x.Sources[1])
-	if err != nil {
-		return err
-	}
+	dividend := g.assembleIntrinsicOperand(fn, x.Sources[0])
+	divisor := g.assembleIntrinsicOperand(fn, x.Sources[1])
 
 	if divisor.isZero() {
 		c.linef("fail(%q) // divisor is the constant zero", "division by zero")
@@ -132,15 +121,8 @@ func (g *generator[W]) emitDivHint(c *code, fn *descFunction[W], x *bytecode.Int
 	targets := make([]storeView, len(x.Targets))
 
 	for i, vec := range x.Targets {
-		store, err := g.buildStore(fn, reversedRegisters(vec))
-		if err != nil {
-			return err
-		}
-
-		targets[i] = store
+		targets[i] = g.buildStore(fn, reversedRegisters(vec))
 	}
-
-	var inner error
 
 	c.block(func() {
 		if divisor.val == nil {
@@ -159,13 +141,11 @@ func (g *generator[W]) emitDivHint(c *code, fn *descFunction[W], x *bytecode.Int
 			{expr: "r", max: bigMin(dividend.max, divisorMax)},
 			{expr: "w", max: divisorMax},
 		} {
-			if inner = g.storeNamed(c, targets[i], op); inner != nil {
-				return
-			}
+			g.storeNamed(c, targets[i], op)
 		}
 	})
 
-	return inner
+	return nil
 }
 
 // emitWideShift emits an allocation-free shift over stack-backed uint64 word
@@ -190,10 +170,7 @@ func (g *generator[W]) emitWideShift(c *code, fn *descFunction[W], x *bytecode.I
 		return err
 	}
 
-	targetWidth, err := g.vectorWidth(fn, x.Targets[0])
-	if err != nil {
-		return err
-	}
+	targetWidth := g.vectorWidth(fn, x.Targets[0])
 
 	var (
 		helper      = helperWideShr
@@ -229,8 +206,6 @@ func (g *generator[W]) emitWideShift(c *code, fn *descFunction[W], x *bytecode.I
 		}
 	}
 
-	var inner error
-
 	c.block(func() {
 		c.linef("src := [...]uint64{%s}", strings.Join(value, ", "))
 		c.linef("var dst [%d]uint64", dstWords)
@@ -256,12 +231,12 @@ func (g *generator[W]) emitWideShift(c *code, fn *descFunction[W], x *bytecode.I
 			c.line("}")
 		}
 		//
-		inner = g.unpackWords(c, fn, x.Targets[0], func(i uint) string {
+		g.unpackWords(c, fn, x.Targets[0], func(i uint) string {
 			return fmt.Sprintf("dst[%d]", i)
 		})
 	})
 
-	return inner
+	return nil
 }
 
 // emitWideDivision emits WIDE_DIVMOD and the wide (>64-bit) form of
@@ -311,9 +286,7 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 	// Word counts per result target; also the fits-check widths.
 	widths := make([]uint, len(results))
 	for i, res := range results {
-		if widths[i], err = g.vectorWidth(fn, res.vec); err != nil {
-			return err
-		}
+		widths[i] = g.vectorWidth(fn, res.vec)
 	}
 	// High words of both operands: all zero at runtime means the values fit
 	// their least-significant words and divide natively.
@@ -335,8 +308,6 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 	for i := range divisor {
 		zero[i] = fmt.Sprintf("b[%d]", i)
 	}
-
-	var inner error
 
 	c.block(func() {
 		// Packing snapshots the sources before any target register is written
@@ -407,15 +378,13 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 		for _, res := range results {
 			name := res.name
 
-			if inner = g.unpackWords(c, fn, res.vec, func(i uint) string {
+			g.unpackWords(c, fn, res.vec, func(i uint) string {
 				return fmt.Sprintf("%s[%d]", name, i)
-			}); inner != nil {
-				return
-			}
+			})
 		}
 	})
 
-	return inner
+	return nil
 }
 
 // ============================================================================
@@ -425,9 +394,9 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 // assembleIntrinsicOperand reconstructs a hint operand into a single operand
 // expression: register vectors via assembleHintOperand, and (single limb)
 // constants as exact immediates.
-func (g *generator[W]) assembleIntrinsicOperand(fn *descFunction[W], op bytecode.Operand[W]) (operand, error) {
+func (g *generator[W]) assembleIntrinsicOperand(fn *descFunction[W], op bytecode.Operand[W]) operand {
 	if op.IsConstant() {
-		return constOperand(op.AsConstant()), nil
+		return constOperand(op.AsConstant())
 	}
 	//
 	return g.assembleHintOperand(fn, op.AsRegisterVector())
@@ -438,22 +407,13 @@ func (g *generator[W]) assembleIntrinsicOperand(fn *descFunction[W], op bytecode
 // the interpreter's loadIntrinsicOperand.  The vector's Base register holds the
 // most-significant limb, so limbs fold MSB-first: value = value<<width | limb.
 // A single-limb vector reads the register directly (preserving its sharpened
-// bound and any known value); anything wider than 64 bits stays unsupported.
-func (g *generator[W]) assembleHintOperand(fn *descFunction[W], vec bytecode.RegisterVector) (operand, error) {
+// bound and any known value).  The vector's total width is at most 64 bits,
+// since wider operands take the multiword path (see emitDivHint).
+func (g *generator[W]) assembleHintOperand(fn *descFunction[W], vec bytecode.RegisterVector) operand {
 	regs := vec.Registers() // Base .. Base+Len-1 == most- .. least-significant limb
 
 	if len(regs) == 1 {
-		o, err := g.registerOperand(fn, regs[0])
-		if err != nil {
-			return operand{}, err
-		}
-		// A single register wider than 64 bits (a lo/hi pair) has no narrow
-		// division path — reject it, matching the pre-multi-limb behaviour.
-		if o.wide() {
-			return operand{}, fmt.Errorf("gogen: division hint operand wider than 64 bits unsupported")
-		}
-
-		return o, nil
+		return g.registerOperand(fn, regs[0])
 	}
 
 	var (
@@ -463,28 +423,15 @@ func (g *generator[W]) assembleHintOperand(fn *descFunction[W], vec bytecode.Reg
 	)
 
 	for i, id := range regs {
-		o, err := g.registerOperand(fn, id)
-		if err != nil {
-			return operand{}, err
-		}
-
-		if o.wide() {
-			return operand{}, fmt.Errorf("gogen: division hint operand wider than 64 bits unsupported")
-		}
-
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return operand{}, err
-		}
+		o := g.registerOperand(fn, id)
+		w := g.regWidth(fn, id)
 
 		exprs[i] = o.expr
 		widths[i] = w
 		total += w
 	}
 
-	if total > 64 {
-		return operand{}, fmt.Errorf("gogen: division hint operand wider than 64 bits unsupported")
-	}
+	util.Assert(total <= 64, "division hint operand wider than 64 bits (u%d)", total)
 	// Fold MSB-first: exprs[0] is most significant, so each lower limb shifts the
 	// running value up by that limb's own width before folding it in.
 	expr := exprs[0]
@@ -492,7 +439,7 @@ func (g *generator[W]) assembleHintOperand(fn *descFunction[W], vec bytecode.Reg
 		expr = fmt.Sprintf("(%s<<%d | %s)", expr, widths[i], exprs[i])
 	}
 
-	return operand{expr: expr, max: widthMax(total)}, nil
+	return operand{expr: expr, max: widthMax(total)}
 }
 
 // packOperandWords flattens an intrinsic operand into little-endian 64-bit
@@ -523,9 +470,9 @@ func (g *generator[W]) packOperandWords(fn *descFunction[W], op bytecode.Operand
 // operandWidth returns the total bit width of an intrinsic operand: the
 // combined register width for a register vector, or the (minimal) value width
 // for a constant.
-func (g *generator[W]) operandWidth(fn *descFunction[W], op bytecode.Operand[W]) (uint, error) {
+func (g *generator[W]) operandWidth(fn *descFunction[W], op bytecode.Operand[W]) uint {
 	if op.IsConstant() {
-		return uint(max(op.AsConstant().BigInt().BitLen(), 1)), nil
+		return uint(max(op.AsConstant().BigInt().BitLen(), 1))
 	}
 	//
 	return g.vectorWidth(fn, op.AsRegisterVector())
@@ -534,8 +481,8 @@ func (g *generator[W]) operandWidth(fn *descFunction[W], op bytecode.Operand[W])
 // packWords flattens a register vector into little-endian 64-bit word
 // expressions (plus the vector's total bit width).  Any limb layout is
 // accepted: full 64-bit words (fast-mode splitting), narrow limbs packed
-// several to a word (e.g. the 16-bit limbs of tracing-mode splitting), limbs
-// straddling a word boundary, and two-limb (lo/hi pair) registers.
+// several to a word (e.g. the 16-bit limbs of tracing-mode splitting), and
+// limbs straddling a word boundary.
 func (g *generator[W]) packWords(fn *descFunction[W], vec bytecode.RegisterVector) ([]string, uint, error) {
 	// A piece is one Go variable holding up to 64 contiguous bits of the value.
 	type piece struct {
@@ -549,18 +496,9 @@ func (g *generator[W]) packWords(fn *descFunction[W], vec bytecode.RegisterVecto
 	)
 
 	for _, id := range reversedRegisters(vec) {
-		limb, err := g.limbOf(fn, id)
-		if err != nil {
-			return nil, 0, err
-		}
+		limb := g.limbOf(fn, id)
 
-		if limb.width <= 64 {
-			pieces = append(pieces, piece{limb.lo(), limb.width})
-		} else {
-			pieces = append(pieces,
-				piece{limb.lo(), 64},
-				piece{limb.hiName(), limb.width - 64})
-		}
+		pieces = append(pieces, piece{limb.reg, limb.width})
 
 		total += limb.width
 	}
@@ -601,7 +539,7 @@ func (g *generator[W]) packWords(fn *descFunction[W], vec bytecode.RegisterVecto
 // limb takes its bits from one word (or two, when it straddles a word
 // boundary), masked to the limb's width.
 func (g *generator[W]) unpackWords(c *code, fn *descFunction[W], vec bytecode.RegisterVector,
-	word func(i uint) string) error {
+	word func(i uint) string) {
 	offset := uint(0)
 
 	assign := func(lvalue string, width uint) {
@@ -623,22 +561,12 @@ func (g *generator[W]) unpackWords(c *code, fn *descFunction[W], vec bytecode.Re
 	}
 
 	for _, id := range reversedRegisters(vec) {
-		limb, err := g.limbOf(fn, id)
-		if err != nil {
-			return err
-		}
+		limb := g.limbOf(fn, id)
 
-		if limb.width <= 64 {
-			assign(limb.lo(), limb.width)
-		} else {
-			assign(limb.lo(), 64)
-			assign(limb.hiName(), limb.width-64)
-		}
+		assign(limb.reg, limb.width)
 
 		g.iv.assign(id, widthMax(limb.width))
 	}
-
-	return nil
 }
 
 // reversedRegisters returns a hint operand vector's registers in

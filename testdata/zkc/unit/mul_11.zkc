@@ -1,0 +1,14 @@
+pub input args(address:u8) -> (a:u16, b:u16)
+pub output out(address:u8) -> (y:u128)
+
+// OP_MUL with narrow sources and a >64-bit constant whose product fits
+// Uint128 bandwidth (97 <= 128 bits), so register splitting folds the
+// constant directly into a single MulAdd term with a >64-bit coefficient.
+fn main() {
+    var a:u16
+    var b:u16
+    a, b = args[0]
+    var y:u128 = (a as u128) * (b as u128) * 0x10000000000000001
+    out[0] = y
+    return
+}
