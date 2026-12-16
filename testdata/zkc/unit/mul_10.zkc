@@ -1,0 +1,16 @@
+pub input data(address:u8) -> (word:u16)
+pub output result(address:u8) -> (word:u16)
+
+// OP_MUL with single-limb sources (no constant) whose product fits KOALABEAR_16
+// bandwidth (24 <= 30 bits), but a destructured target (u16::u16 = 32 bits)
+// that exceeds it.
+fn main() {
+    var x:u16 = data[0]
+    var z:u8 = data[1] as u8
+    var hi:u16
+    var lo:u16
+    hi::lo = (x as u32) * (z as u32)
+    result[0] = lo
+    result[1] = hi
+    return
+}

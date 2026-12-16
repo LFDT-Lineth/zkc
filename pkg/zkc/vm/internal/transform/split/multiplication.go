@@ -19,6 +19,7 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
@@ -72,8 +73,9 @@ func Multiplication[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], ins
 		// No source operands or a zero constant: the product is just the constant.
 		return loadConstant(alloc, targetLimbs, insn.Constant)
 	} else if len(targetLimbs) == len(insn.Target) && len(sourceLimbs) == len(insn.Source) &&
+		descriptor.BitwidthOf(alloc, targetLimbs...).Unwrap() <= mapping.BandWidth() &&
 		multiplicationFitsBandwidth(alloc, sourceLimbs, insn.Constant, mapping.BandWidth()) {
-		// No register splitting needed: k * a * b fits within the bandwidth of the field.
+		// No register splitting needed: k * a * b and the target both fit within the bandwidth of the field.
 		return []Bytecode[W]{bytecode.MulVecConst(targetLimbs, sourceLimbs, insn.Constant, insn.Bitwidth)}
 	}
 	//
