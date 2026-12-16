@@ -333,11 +333,13 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 //
 //	sign = previous borrow
 //
-// The target is a single u1, its only source is the borrow inserted by
-// insertSubBorrowLines, and the constant is zero.
+// The target must be a single u1 register, not coming from a register split.
+// The only source is the borrow inserted by insertSubBorrowLines, and the
+// constant is zero.
 func isBorrowSign[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
-	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && len(chunk.sources) == 1 &&
-		isSourceBorrow(alloc, chunk.sources[0]) && chunk.constant.Cmp64(0) == 0
+	return chunk.bitwidth == 1 && len(chunk.targets) == 1 && !alloc.Register(chunk.targets[0]).IsSplitLimb() &&
+		len(chunk.sources) == 1 && isSourceBorrow(alloc, chunk.sources[0]) &&
+		chunk.constant.Cmp64(0) == 0
 }
 
 // isSourceBorrow reports whether source is a borrow inserted by insertSubBorrowLines.

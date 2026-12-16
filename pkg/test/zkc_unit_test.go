@@ -560,9 +560,7 @@ func Test_ZkcUnit_Basic_131(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_132(t *testing.T) {
-	// Execution correctly rejects 3 - 4 into a u17 (0x3ffff is not u17);
-	// constraints still accept the wrapping trace.
-	checkZkcUnit(t, "zkc/unit/basic/basic_132", DEFAULT_UNIT_CONFIG.Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic/basic_132", DEFAULT_UNIT_CONFIG)
 }
 
 // End of CSUB cases
