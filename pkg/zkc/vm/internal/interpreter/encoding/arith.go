@@ -471,13 +471,12 @@ func calculateArithBitwidth[W word.Word[W]](aop bytecode.Operation, targets,
 	case bytecode.OP_SUB:
 		bitwidth = descriptor.CalculateSubBitwidth(sources, constant, env)
 	case bytecode.OP_CSUB:
+		bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env)
 		// When the sign already has a dedicated trailing u1 target, don't count
-		// it again in the width (withBitSign = false); otherwise keep it so an
-		// underflowing final limb is caught. See IsFinalLimbWithDedicatedSignBit.
+		// it again in the width; otherwise keep it so an underflowing final limb
+		// is caught. See IsFinalLimbWithDedicatedSignBit.
 		if descriptor.IsFinalLimbWithDedicatedSignBit(env, targets, op_width) {
-			bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env, false)
-		} else {
-			bitwidth = descriptor.CalculateCSubBitwidth(sources, constant, op_width, env, true)
+			bitwidth = util.Some(bitwidth.Unwrap() - 1)
 		}
 	case bytecode.OP_MUL:
 		bitwidth = descriptor.CalculateMulBitwidth(sources, constant, env)

@@ -235,13 +235,12 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 		rhsBitwidth uint
 	)
 	if code.Op == OP_CSUB {
+		rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env).Unwrap()
 		// When the sign already has a dedicated trailing u1 target, don't count
-		// it again in the width (withBitSign = false); otherwise keep it so an
-		// underflowing final limb is caught. See IsFinalLimbWithDedicatedSignBit.
+		// it again in the width; otherwise keep it so an underflowing final limb
+		// is caught. See IsFinalLimbWithDedicatedSignBit.
 		if IsFinalLimbWithDedicatedSignBit(env, code.Target, code.Bitwidth) {
-			rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, false).Unwrap()
-		} else {
-			rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env, true).Unwrap()
+			rhsBitwidth--
 		}
 	} else {
 		rhsBitwidth = descriptor.CalculateSubBitwidth(code.Source, code.Constant, env).Unwrap()
