@@ -21,7 +21,8 @@ import (
 )
 
 // HasSignedBit reports whether the last target register is binary (a u1), which
-// is where the sign bit of a subtraction result is materialised.
+// is where the sign bit of a subtraction result is materialised, and checks that
+// the register is not coming from a split limb.
 func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], targets ...RegisterId) bool {
 	if len(targets) == 0 {
 		return false
@@ -29,7 +30,7 @@ func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], targets ...RegisterId)
 	//
 	last := targets[len(targets)-1]
 	//
-	return mapping.Register(last).Bitwidth().UnwrapOr(0) == 1
+	return mapping.Register(last).Bitwidth().UnwrapOr(0) == 1 && !mapping.Register(last).IsSplitLimb()
 }
 
 // HasNativeRegisterId checks whether a given set of registers contains at least
@@ -249,7 +250,8 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 	}
 	//
 	var (
-		limbs []Register[W]
+		kind     = r.Kind().AsSplitLimb()
+		limbs    []Register[W]
 		// Split padding value
 		padding = SplitConstant(r.Padding(), maxWidth)
 	)
@@ -264,8 +266,8 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 		if i < uint(len(padding)) {
 			ith_padding = padding[i]
 		}
-		// construct limt
-		limbs = append(limbs, bytecode.NewRegister(r.Kind(), ith_name, util.Some(ith_width), ith_padding))
+		// Construct the limb.
+		limbs = append(limbs, bytecode.NewRegister(kind, ith_name, util.Some(ith_width), ith_padding))
 		//
 		bitwidth -= ith_width
 	}

@@ -556,10 +556,7 @@ func Test_ZkcUnit_Basic_130(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_131(t *testing.T) {
-	// Interpreter wraps 0 - 1 - 1 into the u1 result (out = 1); gogen yields 0
-	// and constraints do not hold on the wrapped trace. See #2007.
-	checkZkcUnit(t, "zkc/unit/basic/basic_131", DEFAULT_UNIT_CONFIG.
-		GoGen(false).Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic/basic_131", DEFAULT_UNIT_CONFIG)
 }
 
 func Test_ZkcUnit_Basic_132(t *testing.T) {

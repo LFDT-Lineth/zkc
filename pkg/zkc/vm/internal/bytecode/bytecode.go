@@ -585,7 +585,7 @@ func IsUnusedConstant[W word.Word[W]](op Operation, constant W, target_bitwidth 
 	case OP_MUL, OP_MULMOD_P:
 		return constant.Cmp64(1) == 0
 	case OP_CSUB:
-		return constant.Cmp64(0) == 0 && target_bitwidth == 1
+		return false
 	default:
 		panic("unknown arithmetic operation")
 	}
