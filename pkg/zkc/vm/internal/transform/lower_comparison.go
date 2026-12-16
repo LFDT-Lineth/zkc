@@ -172,7 +172,7 @@ func lowerRelationalSkipIfConst[W Word[W]](
 	insns := []Bytecode[W]{
 		// sign::lo = lhs - constant
 		bytecode.SubVecConst([]bytecode.RegisterId{lo, sign}, []bytecode.RegisterId{lhs}, constant,
-			util.Cast[uint16](operandWidth)),
+			util.Cast[uint16](opWidth)),
 	}
 	// Finally emit the SkipIf with the appropriate condition on the sign bit
 	finalCond := bytecode.CONDITION_EQ

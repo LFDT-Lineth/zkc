@@ -1,10 +1,10 @@
-pub input data(addr:u8) -> (word:u9)
-pub output out(addr:u8) -> (word:u9)
+pub input data(addr:u8) -> (word:u16)
+pub output out(addr:u8) -> (word:u17)
 
-// On GF_8209, u9 splits into u8 and u1. The high bit is part of the
-// unsigned result
+// Widening the result from u16 to u17 gives r an implicit sign bit.
+// On GF_8209, the final u1 limb must hold the borrow when x > 3.
 fn main() {
-    var x:u9 = data[0]
-    var r:u9 = x - 1
+    var x:u16 = data[0]
+    var r:u17 = (3 - x) as u17
     out[0] = r
 }

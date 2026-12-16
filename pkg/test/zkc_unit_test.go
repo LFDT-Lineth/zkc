@@ -576,10 +576,19 @@ func Test_ZkcUnit_Basic_135(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/basic/basic_135", DEFAULT_UNIT_CONFIG)
 }
 
+func Test_ZkcUnit_Basic_136(t *testing.T) {
+	t.Skip("#2007 split CSUB does not propagate the borrow into the implicit sign bit")
+	checkZkcUnit(t, "zkc/unit/basic/basic_136", DEFAULT_UNIT_CONFIG)
+}
+
 // End of CSUB cases
 
-func Test_ZkcUnit_Basic_136(t *testing.T) {
-	checkZkcUnit(t, "zkc/unit/basic/basic_136", DEFAULT_UNIT_CONFIG)
+func Test_ZkcUnit_Basic_137(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic/basic_137", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Basic_138(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic/basic_138", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
