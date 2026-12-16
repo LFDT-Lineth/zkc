@@ -74,19 +74,18 @@ func Subtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *
 // width.
 func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
 	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
-	//
+	// Split if combined width of target registers exceeds bandwidth.
+	if bitwidth > mapping.BandWidth() {
+		return true
+	}
+	// Split if any source limb is split
 	for _, source := range insn.Source {
 		if len(mapping.LimbIds(source)) > 1 {
 			return true
 		}
 	}
-	// A CSUB immediate is the minuend, so it is split into register-width limbs
-	// whenever it does not fit.
-	if insn.Op == bytecode.OP_CSUB {
-		return !insn.Constant.FitsWithin(mapping.RegisterWidth())
-	}
-	//
-	return !insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()
+	// Split if constant exceeds register width
+	return !insn.Constant.FitsWithin(mapping.RegisterWidth())
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
