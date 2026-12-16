@@ -79,9 +79,7 @@ func (p *Environment) Compile[W word.Word[W]](program descriptor.Program[W], con
 	//
 	if err != nil {
 		return Binary{}, err
-	} else if cached {
-		log.Info("gogen: reusing cached binary ", binary.path)
-	} else {
+	} else if !cached {
 		log.Info("gogen: compiled gogen binary ", binary.path, " ", stats.String())
 	}
 	//
