@@ -20,17 +20,26 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// HasSignedBit reports whether the last target register is binary (a u1), which
-// is where the sign bit of a subtraction result is materialised, and checks that
-// the register is not coming from a split limb.
-func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], targets ...RegisterId) bool {
+// HasSignedBit reports whether the targets are wider than the operation
+// and end in a u1 that did not come from register splitting.
+//
+// Example:
+//
+// b::w = (v as u17) - 1 with v u16 and b a u1
+// b is the top bit of the unsigned result, not a sign bit.
+//
+// b::w = (v - 1) as u17 with v u16 and b a u1
+// b is a sign bit.
+func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], opWidth uint16, targets ...RegisterId) bool {
 	if len(targets) == 0 {
 		return false
 	}
 	//
-	last := targets[len(targets)-1]
+	lastTarget := mapping.Register(targets[len(targets)-1])
+	// Check if the operation is widened to fit the targets
+	isWidened := BitwidthOf(mapping, targets...).Unwrap() > uint(opWidth)
 	//
-	return mapping.Register(last).Bitwidth().UnwrapOr(0) == 1 && !mapping.Register(last).IsSplitLimb()
+	return lastTarget.Bitwidth().UnwrapOr(0) == 1 && isWidened && !lastTarget.IsSplitLimb()
 }
 
 // HasNativeRegisterId checks whether a given set of registers contains at least
@@ -323,5 +332,5 @@ func IsFinalLimbWithDedicatedSignBit[W word.Word[W]](env RegisterMap[W], targets
 	targetWidth := BitwidthOf(env, targets...).Unwrap()
 	isLastLimb := targetWidth <= uint(opWidth)
 	//
-	return isLastLimb && HasSignedBit(env, targets...) && len(targets) > 1
+	return isLastLimb && HasSignedBit(env, opWidth, targets...) && len(targets) > 1
 }

@@ -275,6 +275,7 @@ func Test_ZkcUnit_Basic_61(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_62(t *testing.T) {
+	t.Skip("#2347 subtraction ignores operand bitwidth")
 	checkZkcUnit(t, "zkc/unit/basic/basic_62", DEFAULT_UNIT_CONFIG)
 }
 

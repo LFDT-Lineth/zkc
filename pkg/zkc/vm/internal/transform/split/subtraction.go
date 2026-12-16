@@ -171,7 +171,7 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	// two source limbs.
 	util.Assert(len(insn.Source) <= 2, "internal failure")
 	// Split into the initial set of chunks.
-	var chunks, context = initialiseSubChunks(mapping, alloc, insn.Target, insn.Source, insn.Constant)
+	var chunks, context = initialiseSubChunks(mapping, alloc, insn.Target, insn.Source, insn.Constant, insn.Bitwidth)
 	// A zero assignment of the form "0 = a - b" (a zero-width target, two operands and
 	// no constant) asserts a == b.  Split limb-wise, this is exactly asserting a_i == b_i
 	// for every limb independently, which requires NO borrow chain — equal values have
@@ -216,10 +216,12 @@ func isZeroDifference[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[
 // least-significant-first chunks, then assigns target limbs to each chunk
 // according to the number of bits the corresponding RHS can produce.
 func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W],
-	targets, sources []RegisterId, constant W) ([]partSub[W], []Bytecode[W]) {
+	targets, sources []RegisterId, constant W, opWidth uint16) ([]partSub[W], []Bytecode[W]) {
 	//
 	var (
 		zero W
+		// Compare the full target width with the operation width before splitting.
+		hasSignedBit = descriptor.HasSignedBit(mapping, opWidth, targets...)
 		// Extract register width
 		regWidth = mapping.RegisterWidth()
 		// Determine target limbs
@@ -242,7 +244,8 @@ func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W]
 			c   = lazy.IfDefault(i < nConstants, lazy.Read(i, constants))
 		)
 		chunkBitwidth := chunkBitwidth(alloc, lhs)
-		if descriptor.HasSignedBit(alloc, lhs...) {
+		// Exclude the sign bit from the chunk width only in the chunk that consumes the last target limb.
+		if stack.Size() == 0 && chunkBitwidth > 0 && hasSignedBit {
 			chunkBitwidth--
 		}
 		//

@@ -251,10 +251,9 @@ func LimbWidths(maxWidth uint, regWidth uint) []uint {
 	return descriptor.LimbWidths(maxWidth, regWidth)
 }
 
-// HasSignedBit reports whether the last target register is binary (a u1), which
-// is where the sign bit of a subtraction result is materialised.
-func HasSignedBit[W word.Word[W]](env descriptor.RegisterMap[W], targets ...RegisterId) bool {
-	return descriptor.HasSignedBit(env, targets...)
+// HasSignedBit reports whether the targets widen the operation with a dedicated u1.
+func HasSignedBit[W word.Word[W]](env descriptor.RegisterMap[W], opWidth uint16, targets ...RegisterId) bool {
+	return descriptor.HasSignedBit(env, opWidth, targets...)
 }
 
 // ============================================================================
