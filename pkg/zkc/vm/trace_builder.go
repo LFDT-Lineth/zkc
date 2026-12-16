@@ -50,20 +50,19 @@ type Tracer[W Word[W], F Element[F], T any] interface {
 // TraceBuilder provides a generic mechanism for tracing a given program, and
 // abstracts the myriad different ways this can be done (e.g. sharding,
 // parallelism, etc).
-type TraceBuilder[W Word[W], F field.Element[F], T Tracer[W, F, T], E Word[E]] struct {
+type TraceBuilder[W Word[W], F field.Element[F], T Tracer[W, F, T]] struct {
 	config           TraceConfig
 	builder          ir.TraceBuilder[F]
-	executionProgram Program[E]
+	executionProgram Program[Uint128]
 	tracingProgram   Program[W]
-	gogenProgram     Program[Uint]
 	constraints      air.Schema[F]
 }
 
 // NewTraceBuilder constructs a default tracer builder which, most likely,
 // should be further configured before use.
-func NewTraceBuilder[W Word[W], F Element[F], T Tracer[W, F, T], E Word[E]](config TraceConfig,
-	executionProgram Program[E], tracingProgram Program[W], gogenProgram Program[Uint],
-	constraints air.Schema[F]) TraceBuilder[W, F, T, E] {
+func NewTraceBuilder[W Word[W], F Element[F], T Tracer[W, F, T]](config TraceConfig,
+	executionProgram Program[Uint128], tracingProgram Program[W],
+	constraints air.Schema[F]) TraceBuilder[W, F, T] {
 	//
 	builder := ir.NewTraceBuilder[F]().
 		// NOTE: never use validation, as it hides constraint failures.
@@ -72,11 +71,10 @@ func NewTraceBuilder[W Word[W], F Element[F], T Tracer[W, F, T], E Word[E]](conf
 		WithExpansion(true).
 		WithPadding(config.PaddingStrategy())
 		//
-	return TraceBuilder[W, F, T, E]{config,
+	return TraceBuilder[W, F, T]{config,
 		builder,
 		executionProgram,
 		tracingProgram,
-		gogenProgram,
 		constraints}
 }
 
@@ -84,7 +82,7 @@ func NewTraceBuilder[W Word[W], F Element[F], T Tracer[W, F, T], E Word[E]](conf
 // embodied in this file.  This can return one (or more) errors if, for example,
 // the input is malformed (e.g. is missing expected fields and/or contains
 // unexpected fields).
-func (p TraceBuilder[W, F, T, E]) BootAndTrace(inputs map[string]bit.Array,
+func (p TraceBuilder[W, F, T]) BootAndTrace(inputs map[string]bit.Array,
 ) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
 	// Check whether we have a sharding strategy
 	if p.config.shardingStrategy.IsEmpty() {
@@ -95,7 +93,7 @@ func (p TraceBuilder[W, F, T, E]) BootAndTrace(inputs map[string]bit.Array,
 }
 
 // unsharded BootAndTrace simply traces directly.
-func (p TraceBuilder[W, F, T, E]) bootAndTraceUnsharded(inputs map[string]bit.Array,
+func (p TraceBuilder[W, F, T]) bootAndTraceUnsharded(inputs map[string]bit.Array,
 ) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
 	var (
 		shard util.Option[trace.Shard[F]]
@@ -120,7 +118,7 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceUnsharded(inputs map[string]bit.Ar
 
 // Sharded BootAndTrace performs sharding according to the given sharding
 // strategy.
-func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array,
+func (p TraceBuilder[W, F, T]) bootAndTraceShards(inputs map[string]bit.Array,
 ) (outputs map[string]bit.Array, tr util.Option[trace.LazyTrace[F]], errors []error) {
 	var (
 		shards []ShardDescriptor
@@ -140,9 +138,7 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array
 	)
 	// fast mode execution to generate checkpoints
 	if gogen := p.config.GoGen(); gogen.HasValue() {
-		// TODO: drop gogen program and use execution program directly.  See
-		// #2332
-		outputs, traceable, errors = BootAndCheckpointWithGogen(p.gogenProgram, inputs, strategy, gogen.Unwrap())
+		outputs, traceable, errors = BootAndCheckpointWithGogen(p.executionProgram, inputs, strategy, gogen.Unwrap())
 	} else {
 		outputs, traceable, errors = BootAndCheckpoint(p.executionProgram, inputs, strategy)
 	}
@@ -156,7 +152,7 @@ func (p TraceBuilder[W, F, T, E]) bootAndTraceShards(inputs map[string]bit.Array
 	return outputs, util.Some(trace.NewLazyTrace(futures...)), errors
 }
 
-func (p TraceBuilder[W, F, T, E]) traceCheckPoints(shards []ShardDescriptor, outputs [][]byte,
+func (p TraceBuilder[W, F, T]) traceCheckPoints(shards []ShardDescriptor, outputs [][]byte,
 ) (jobs []trace.Future[F]) {
 	var (
 		shardFn = p.config.shardingStrategy.Unwrap().Pivot()

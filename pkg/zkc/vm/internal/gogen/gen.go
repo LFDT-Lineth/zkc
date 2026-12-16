@@ -14,17 +14,19 @@
 // Package gogen compiles a ZkC bytecode program into native Go source: the
 // "fast execution mode" alternative to interpreting the program.
 //
-// The generator consumes a program descriptor over word.Uint — the same
-// program the reference executor interprets — walking its bytecode vectors
-// directly (see pkg/zkc/vm/internal/bytecode):
+// The generator consumes a program descriptor over any machine word W whose
+// bandwidth does not exceed 128 bits (e.g. word.Uint128, as executed by the
+// fast-mode interpreter), walking its bytecode vectors directly (see
+// pkg/zkc/vm/internal/bytecode):
 //
-//   - Arithmetic is EXACT (word.Uint is unbounded): there is no accumulator
-//     overflow.  All width enforcement happens at store time, where a single
-//     register store checks the declared bit width and a multi-register store
-//     distributes the value across the limbs (lowest register = least
-//     significant) and fails only on bits beyond the total width.  Explicit
-//     CHECKCAST bytecodes are emitted as the same width checks (and, like
-//     store checks, are elided when the bound analysis proves them dead).
+//   - Arithmetic is exact up to 128 bits (hence the bound on W): there is no
+//     premature accumulator overflow.  All width enforcement happens at store
+//     time, where a single register store checks the declared bit width and a
+//     multi-register store distributes the value across the limbs (lowest
+//     register = least significant) and fails only on bits beyond the total
+//     width.  Explicit CHECKCAST bytecodes are emitted as the same width
+//     checks (and, like store checks, are elided when the bound analysis proves
+//     them dead).
 //   - The generator picks a Go representation per result from a static bound
 //     derived from register widths: plain uint64 when the bound fits 64 bits,
 //     a lo/hi pair (math/bits) up to 128 bits, and a clean "unsupported" error
@@ -66,10 +68,10 @@ import (
 // regId identifies a register within the enclosing function's frame.
 type regId = bytecode.RegisterId
 
-type descFunction = descriptor.Function[word.Uint]
+type descFunction[W word.Word[W]] = descriptor.Function[W]
 
 // BytecodeVector is the body of a function: a slice of (vectorised) bytecode vectors.
-type BytecodeVector = []bytecode.Vector[word.Uint]
+type BytecodeVector[W word.Word[W]] = []bytecode.Vector[W]
 
 type memRole int
 
@@ -81,13 +83,13 @@ const (
 	pagedScratch                // paged read-write scratch (demand-allocated pages)
 )
 
-type memInfo struct {
+type memInfo[W word.Word[W]] struct {
 	name string
 	// id is the module identifier of this memory within the program.
 	id      uint16
 	varName string
 	role    memRole
-	geom    descriptor.Memory[word.Uint]
+	geom    descriptor.Memory[W]
 	// dataWidths are the bit-widths of the memory's data lines, in order; the
 	// main harness bakes these in to pack/unpack the byte encoding shared with
 	// `zkc exec` (see encodeBytes / decodeBytes).
@@ -111,10 +113,15 @@ type pos struct {
 	micro uint
 }
 
+// maxBandwidth is the widest machine word supported by the generator, since
+// every runtime value is represented as (at most) a lo/hi pair of uint64s.
+const maxBandwidth = 128
+
 // Generate compiles a bytecode program into a self-contained Go source file.
 // See the package documentation for the semantics contract and Config for the
-// artefact shape.
-func Generate(program descriptor.Program[word.Uint], cfg Config) (src string, err error) {
+// artefact shape.  The machine word W must have a bandwidth of at most 128
+// bits, otherwise an error is returned.
+func Generate[W word.Word[W]](program descriptor.Program[W], cfg Config) (src string, err error) {
 	// Generate raw, unformatted source
 	if src, err = generateRaw(program, cfg); err != nil {
 		return src, err
@@ -123,11 +130,20 @@ func Generate(program descriptor.Program[word.Uint], cfg Config) (src string, er
 	return formatSource(src)
 }
 
-func generateRaw(program descriptor.Program[word.Uint], cfg Config) (string, error) {
-	g := &generator{
+func generateRaw[W word.Word[W]](program descriptor.Program[W], cfg Config) (string, error) {
+	var zero W
+	// Sanity check the machine word fits the lo/hi pair representation.  This
+	// is also what guarantees every constant in the program does (see
+	// constOperand).
+	if zero.Bandwidth() > maxBandwidth {
+		return "", fmt.Errorf("gogen: word %s exceeds maximum bandwidth of %d bits (unsupported)",
+			zero.Config().Name, maxBandwidth)
+	}
+
+	g := &generator[W]{
 		config:   cfg,
-		memByID:  map[uint]memInfo{},
-		funcByID: map[uint]*descFunction{},
+		memByID:  map[uint]memInfo[W]{},
+		funcByID: map[uint]*descFunction[W]{},
 		program:  program,
 		modulus:  program.Field().Modulus(),
 		names:    map[string]bool{},
@@ -137,7 +153,7 @@ func generateRaw(program descriptor.Program[word.Uint], cfg Config) (string, err
 
 	for id, m := range program.Modules() {
 		switch mm := m.(type) {
-		case *descriptor.Memory[word.Uint]:
+		case *descriptor.Memory[W]:
 			info, err := g.classifyMemory(mm)
 			if err != nil {
 				return "", err
@@ -158,7 +174,7 @@ func generateRaw(program descriptor.Program[word.Uint], cfg Config) (string, err
 			case pagedScratch:
 				g.prams = append(g.prams, info)
 			}
-		case *descFunction:
+		case *descFunction[W]:
 			g.funcByID[uint(id)] = mm
 			if mm.Name() == "main" {
 				mainID, hasMain = uint(id), true
@@ -174,7 +190,7 @@ func generateRaw(program descriptor.Program[word.Uint], cfg Config) (string, err
 	// The harness encodes inputs/outputs as bytes (the format `zkc exec`
 	// accepts), which a field-element data line has no fixed width for.
 	// Non-main packages have no harness, so only main is affected.
-	for _, info := range append(append([]memInfo{}, g.inputs...), g.outputs...) {
+	for _, info := range append(append([]memInfo[W]{}, g.inputs...), g.outputs...) {
 		if hasNativeDataLine(info) {
 			return "", fmt.Errorf("gogen: memory %q has a field-element data line, which"+
 				" is currently unsupported", info.name)
@@ -222,16 +238,16 @@ func generateRaw(program descriptor.Program[word.Uint], cfg Config) (string, err
 	return file.String(), nil
 }
 
-type generator struct {
+type generator[W word.Word[W]] struct {
 	config   Config
-	memByID  map[uint]memInfo
-	inputs   []memInfo
-	outputs  []memInfo
-	sroms    []memInfo // static read-only memories (baked contents)
-	rams     []memInfo // read-write scratch memories
-	prams    []memInfo // paged read-write scratch memories
-	program  descriptor.Program[word.Uint]
-	funcByID map[uint]*descFunction
+	memByID  map[uint]memInfo[W]
+	inputs   []memInfo[W]
+	outputs  []memInfo[W]
+	sroms    []memInfo[W] // static read-only memories (baked contents)
+	rams     []memInfo[W] // read-write scratch memories
+	prams    []memInfo[W] // paged read-write scratch memories
+	program  descriptor.Program[W]
+	funcByID map[uint]*descFunction[W]
 	modulus  *big.Int        // the machine's prime modulus (for mod-P ops)
 	names    map[string]bool // sanitized identifiers already taken
 	helpers  map[string]bool // optional generated helpers/import needs
@@ -257,11 +273,11 @@ const (
 	helperWideShr    = "wideShr"
 )
 
-func (g *generator) useHelper(name string) {
+func (g *generator[W]) useHelper(name string) {
 	g.helpers[name] = true
 }
 
-func (g *generator) usesHelper(name string) bool {
+func (g *generator[W]) usesHelper(name string) bool {
 	return g.helpers[name]
 }
 
@@ -287,7 +303,7 @@ type fnView struct {
 // reachableFunctions returns the ids of the functions reachable from the entry
 // (transitively via CALL), with the entry first and the rest in ascending id
 // order for deterministic output.
-func (g *generator) reachableFunctions(entry uint) []uint {
+func (g *generator[W]) reachableFunctions(entry uint) []uint {
 	seen := map[uint]bool{entry: true}
 	worklist := []uint{entry}
 
@@ -301,7 +317,7 @@ func (g *generator) reachableFunctions(entry uint) []uint {
 		for _, vec := range fn.Vectors() {
 			for _, insn := range vec.Bytecodes {
 				// Both regular and unconditional (range-check) calls reach a callee.
-				call, ok := insn.(*bytecode.Call[word.Uint])
+				call, ok := insn.(*bytecode.Call[W])
 				if !ok {
 					continue
 				}
@@ -363,7 +379,7 @@ func (c *code) String() string { return c.b.String() }
 // emitFile writes the package, imports, memory globals, every reachable
 // function, the main harness and, finally, the conversion, termination,
 // printf, memory and arithmetic helpers.
-func (g *generator) emitFile(c *code, order []uint, bodies map[uint]*code) error {
+func (g *generator[W]) emitFile(c *code, order []uint, bodies map[uint]*code) error {
 	c.line("// Code generated by zkc gogen. DO NOT EDIT.")
 
 	if g.config.Source != "" {
@@ -428,7 +444,7 @@ func (g *generator) emitFile(c *code, order []uint, bodies map[uint]*code) error
 	return nil
 }
 
-func (g *generator) emitImports(c *code) {
+func (g *generator[W]) emitImports(c *code) {
 	deps := []string{}
 	// Include dependencies required for main harness.
 	deps = append(deps,
@@ -471,7 +487,7 @@ func (g *generator) emitImports(c *code) {
 // emitMemHelpers writes the bounds-checked read, write-once, row-stamping and
 // growth helpers backing the memories, each only when some memory of that
 // kind exists (or, for RamPage, when checkpointing).
-func (g *generator) emitMemHelpers(c *code) {
+func (g *generator[W]) emitMemHelpers(c *code) {
 	var (
 		usesMemory      = len(g.sroms) > 0 || len(g.inputs) > 0 || len(g.outputs) > 0 || len(g.rams) > 0 || len(g.prams) > 0
 		isCheckpointing = g.config.CheckPointing.HasValue()
@@ -735,7 +751,7 @@ func isSingleU8(widths []uint) bool {
 	return len(widths) == 1 && widths[0] == 8
 }
 
-func (g *generator) emitConversionHelpers(c *code) {
+func (g *generator[W]) emitConversionHelpers(c *code) {
 	var anyU8, anyGeneric bool
 	//
 	c.commentf("===============================================================================")
@@ -772,7 +788,7 @@ func (g *generator) emitConversionHelpers(c *code) {
 // are written to stdout ahead of the outputs.  Exit 1 signals an execution
 // error (a rejected trace — the reference error path); exit 2 signals an I/O
 // problem.
-func (g *generator) emitMainHarness(c *code) error {
+func (g *generator[W]) emitMainHarness(c *code) error {
 	c.line("func main() {")
 	c.commentf("handler for failures / early termination")
 	c.line("defer failureHandler()")
@@ -814,7 +830,7 @@ func (g *generator) emitMainHarness(c *code) error {
 // for that path happens here rather than in main.  recover() must be called
 // directly by the deferred function (and not, for example, be evaluated as an
 // argument at the defer statement) for the panic to be caught.
-func (g *generator) emitFailureHandler(c *code) {
+func (g *generator[W]) emitFailureHandler(c *code) {
 	c.line("")
 	c.line("func failureHandler() {")
 	c.line("switch r := recover(); f := r.(type) {")
@@ -857,7 +873,7 @@ func (g *generator) emitFailureHandler(c *code) {
 	c.line("}")
 }
 
-func (g *generator) emitInputReader(c *code) {
+func (g *generator[W]) emitInputReader(c *code) {
 	c.line("")
 	c.line("func readInputs() {")
 	c.line("var raw map[string]string")
@@ -892,7 +908,7 @@ func (g *generator) emitInputReader(c *code) {
 // stdout as a JSON object of hex strings: as a line under the JSON interchange,
 // otherwise as the payload of an output packet.  The packet is encoded directly
 // behind its (reserved) header, so no copy of the payload is made.
-func (g *generator) emitOutputWriter(c *code) {
+func (g *generator[W]) emitOutputWriter(c *code) {
 	c.line("")
 	c.line("func writeOutputs() {")
 	//
@@ -931,7 +947,7 @@ func (g *generator) emitOutputWriter(c *code) {
 // here) and the payload follows.  Reserving the header in the caller's buffer
 // (see packetHeaderLiteral) means a packet is written with a single Write and
 // without copying the payload.
-func (g *generator) emitPacketWriter(c *code) {
+func (g *generator[W]) emitPacketWriter(c *code) {
 	c.line("")
 	c.line("func writePacket(buf []byte) {")
 	c.linef("n := len(buf) - %d", packetHeaderSize)
@@ -970,7 +986,7 @@ func packetHeaderLiteral(kind byte) string {
 // A checkpoint of a large memory runs to tens of megabytes, so the buffer is
 // package-level and reused: after the first checkpoint, no allocation is made
 // and (under the binary interchange) the payload is written in place.
-func (g *generator) emitCheckpointWriter(c *code) error {
+func (g *generator[W]) emitCheckpointWriter(c *code) error {
 	c.line("")
 	c.commentf("buffer reused across checkpoints")
 	c.line("var checkpointBuffer []byte")
@@ -1021,7 +1037,7 @@ func (g *generator) emitCheckpointWriter(c *code) error {
 // interpreter.Checkpoint, this covers every input register, including any
 // threaded stamp-in inputs (see ThreadTimestamps): Restore refills the whole
 // input frame from these bytes and, hence, expects the stamps to be present.
-func (g *generator) emitCheckpointArgs(c *code, fn *descFunction) error {
+func (g *generator[W]) emitCheckpointArgs(c *code, fn *descFunction[W]) error {
 	var native = lword.ByteWidth(g.program.Field().BandWidth)
 	//
 	c.line("var args []byte")
@@ -1055,17 +1071,17 @@ func (g *generator) emitCheckpointArgs(c *code, fn *descFunction) error {
 // execution begins, mirroring BootAndCheckpoint: it records the boot frame
 // (main) after zero steps.  The trace builder relies on this being the first
 // checkpoint, as the first shard is traced from boot.
-func (g *generator) emitBootCheckpoint(c *code) {
+func (g *generator[W]) emitBootCheckpoint(c *code) {
 	var mid, _ = g.program.HasModule("main")
 	//
 	c.commentf("boot checkpoint (main has no arguments, hence nil)")
 	c.linef("writeCheckpoint(%d, nil, 0)", mid)
 }
 
-func (g *generator) emitCheckpointWriterMemories(c *code) {
+func (g *generator[W]) emitCheckpointWriterMemories(c *code) {
 	var (
 		// Non-static memories, in module order.
-		memories []memInfo
+		memories []memInfo[W]
 	)
 	// Extract memories
 	for id := range g.program.Modules() {
@@ -1094,7 +1110,7 @@ func (g *generator) emitCheckpointWriterMemories(c *code) {
 	}
 }
 
-func (g *generator) emitCheckpointWriterHelpers(c *code) {
+func (g *generator[W]) emitCheckpointWriterHelpers(c *code) {
 	c.commentf("===============================================================================")
 	c.commentf("Checkpoint Encoders")
 	c.commentf("===============================================================================")
@@ -1222,7 +1238,7 @@ func (g *generator) emitCheckpointWriterHelpers(c *code) {
 
 // cellByteWidths returns, for each data lane of the given memory, the number
 // of bytes used to encode one cell of that lane in a checkpoint page.
-func (g *generator) cellByteWidths(info memInfo) []uint {
+func (g *generator[W]) cellByteWidths(info memInfo[W]) []uint {
 	var (
 		regs   = info.geom.DataRegisters()
 		native = lword.ByteWidth(g.program.Field().BandWidth)
@@ -1240,7 +1256,7 @@ func (g *generator) cellByteWidths(info memInfo) []uint {
 // given register in a checkpoint.  This mirrors interpreter.Pack: the
 // register's bytewidth or, for native registers, that of the field's bandwidth
 // (given here as native).
-func cellByteWidth(r descriptor.Register[word.Uint], native uint) uint {
+func cellByteWidth[W word.Word[W]](r descriptor.Register[W], native uint) uint {
 	if r.IsNative() {
 		return native
 	}
@@ -1263,14 +1279,14 @@ func widthsLiteral(widths []uint) string {
 // ===========================================================================
 
 // goFuncName returns the Go function name for a ZkC function.
-func goFuncName(fn *descFunction) string { return "zkc_" + sanitize(fn.Name()) }
+func goFuncName[W word.Word[W]](fn *descFunction[W]) string { return "zkc_" + sanitize(fn.Name()) }
 
 // emitFunction emits a complete Go function: signature, register locals, body.
 // Input registers become parameters (named rN so the operand helpers address
 // them unchanged) and output registers become plain results.  The boot frame
 // ('main') has neither (the compiler rejects entry point parameters).  When
 // checkpointing, the shard function is preceded by its checkpointing clock.
-func (g *generator) emitFunction(c *code, id uint, fn *descFunction, cfg Config) error {
+func (g *generator[W]) emitFunction(c *code, id uint, fn *descFunction[W], cfg Config) error {
 	//
 	if cfg.CheckPointing.HasValue() {
 		var cp = cfg.CheckPointing.Unwrap()
@@ -1294,7 +1310,7 @@ func (g *generator) emitFunction(c *code, id uint, fn *descFunction, cfg Config)
 	return nil
 }
 
-func (g *generator) emitFunctionSignature(c *code, fn *descFunction) error {
+func (g *generator[W]) emitFunctionSignature(c *code, fn *descFunction[W]) error {
 	var (
 		isBoot   = fn.Name() == "main"
 		nInputs  = fn.NumInputs()
@@ -1345,7 +1361,7 @@ func (g *generator) emitFunctionSignature(c *code, fn *descFunction) error {
 	return nil
 }
 
-func (g *generator) emitFunctionBody(c *code, id uint, fn *descFunction, cfg Config) error {
+func (g *generator[W]) emitFunctionBody(c *code, id uint, fn *descFunction[W], cfg Config) error {
 	var (
 		regs = fn.Registers()
 	)
@@ -1472,7 +1488,7 @@ var (
 // returnOk renders the `return` performed by a RETURN instruction: the boot
 // frame discards its outputs, whereas a callee returns its output registers
 // (limb-expanded).
-func (g *generator) returnOk() string {
+func (g *generator[W]) returnOk() string {
 	if len(g.cur.outNames) == 0 {
 		return "return"
 	}
@@ -1489,7 +1505,7 @@ func (g *generator) returnOk() string {
 // targets that position.  A final (unreachable for well-formed code) panic
 // satisfies Go's terminating-statement requirement and models falling off the
 // end of the function.
-func (g *generator) emitFunctionVectors(c *code, id uint, fn *descFunction) error {
+func (g *generator[W]) emitFunctionVectors(c *code, id uint, fn *descFunction[W]) error {
 	mapping := g.program.EnvironmentOf(uint16(id))
 	code := fn.Vectors()
 	labels := collectLabels(code)
@@ -1529,7 +1545,7 @@ func (g *generator) emitFunctionVectors(c *code, id uint, fn *descFunction) erro
 // endsTerminated reports whether the final instruction of the code (if any)
 // unconditionally transfers control, i.e. execution cannot fall off the end.
 // A self tail call counts: it is emitted as an unconditional goto.
-func endsTerminated(code BytecodeVector, id uint) bool {
+func endsTerminated[W word.Word[W]](code BytecodeVector[W], id uint) bool {
 	if len(code) == 0 {
 		return false
 	}
@@ -1541,42 +1557,43 @@ func endsTerminated(code BytecodeVector, id uint) bool {
 	}
 
 	switch b := last[len(last)-1].(type) {
-	case *bytecode.Skip[word.Uint], *bytecode.Jmp[word.Uint], *bytecode.Ret[word.Uint], *bytecode.Fail[word.Uint]:
+	case *bytecode.Skip[W], *bytecode.Jmp[W],
+		*bytecode.Ret[W], *bytecode.Fail[W]:
 		return true
-	case *bytecode.Call[word.Uint]:
+	case *bytecode.Call[W]:
 		return b.Never && uint(b.Target) == id
 	default:
 		return false
 	}
 }
 
-func (g *generator) emitInstruction(c *code, fn *descFunction, insn bytecode.Bytecode[word.Uint],
+func (g *generator[W]) emitInstruction(c *code, fn *descFunction[W], insn bytecode.Bytecode[W],
 	vi, ci, vecLen uint) error {
 	switch x := insn.(type) {
-	case *bytecode.Arith[word.Uint]:
+	case *bytecode.Arith[W]:
 		return g.emitArith(c, fn, x)
-	case *bytecode.Bitwise[word.Uint]:
+	case *bytecode.Bitwise[W]:
 		return g.emitBitwise(c, fn, x)
-	case *bytecode.MulAdd[word.Uint]:
+	case *bytecode.MulAdd[W]:
 		return g.emitMulAdd(c, fn, x)
-	case *bytecode.Cat[word.Uint]:
+	case *bytecode.Cat[W]:
 		return g.emitConcat(c, fn, x)
-	case *bytecode.CheckCast[word.Uint]:
+	case *bytecode.CheckCast[W]:
 		return g.emitCheckCast(c, fn, x)
-	case *bytecode.DivMod[word.Uint]:
+	case *bytecode.DivMod[W]:
 		return g.emitDivMod(c, fn, x)
-	case *bytecode.FieldArith[word.Uint]:
+	case *bytecode.FieldArith[W]:
 		return g.emitFieldOp(c, fn, x)
-	case *bytecode.UintToField[word.Uint]:
+	case *bytecode.UintToField[W]:
 		return g.emitUintToField(c, fn, x)
-	case *bytecode.FieldToUint[word.Uint]:
+	case *bytecode.FieldToUint[W]:
 		return g.emitFieldToUint(c, fn, x)
-	case *bytecode.Intrinsic[word.Uint]:
+	case *bytecode.Intrinsic[W]:
 		return g.emitIntrinsic(c, fn, x)
-	case *bytecode.Debug[word.Uint]:
+	case *bytecode.Debug[W]:
 		// DEBUG (printf) has no effect on program outputs; it writes to stderr.
 		return g.emitDebug(c, fn, x)
-	case *bytecode.ReadWrite[word.Uint]:
+	case *bytecode.ReadWrite[W]:
 		// The unconditional flag on a call (range checks) and the checkpoint
 		// flag affect only constraint lowering, which gogen does not perform;
 		// likewise memory reads/writes execute identically whatever their kind.
@@ -1589,16 +1606,16 @@ func (g *generator) emitInstruction(c *code, fn *descFunction, insn bytecode.Byt
 		}
 
 		return g.emitMemRead(c, fn, x)
-	case *bytecode.Call[word.Uint]:
+	case *bytecode.Call[W]:
 		return g.emitCall(c, fn, x)
-	case *bytecode.Skip[word.Uint]:
+	case *bytecode.Skip[W]:
 		target := skipTarget(vi, ci, uint(x.Skip), vecLen)
 		c.linef("goto %s", labelName(target))
 		g.iv.edgeTo(target)
 		g.iv.endOfFlow()
 
 		return nil
-	case *bytecode.SkipIf[word.Uint]:
+	case *bytecode.SkipIf[W]:
 		cond, err := g.condExpr(fn, x)
 		if err != nil {
 			return err
@@ -1612,18 +1629,18 @@ func (g *generator) emitInstruction(c *code, fn *descFunction, insn bytecode.Byt
 		g.iv.edgeTo(target)
 
 		return nil
-	case *bytecode.Switch[word.Uint]:
+	case *bytecode.Switch[W]:
 		return g.emitMultiwaySkip(c, fn, x, vi, ci, vecLen)
-	case *bytecode.Dispatch[word.Uint]:
+	case *bytecode.Dispatch[W]:
 		return g.emitDispatch(c, fn, x, vi, ci, vecLen)
-	case *bytecode.Jmp[word.Uint]:
+	case *bytecode.Jmp[W]:
 		target := pos{uint(x.Target), 0}
 		c.linef("goto %s", labelName(target))
 		g.iv.edgeTo(target)
 		g.iv.endOfFlow()
 
 		return nil
-	case *bytecode.Ret[word.Uint]:
+	case *bytecode.Ret[W]:
 		if x.Done {
 			g.useHelper(helperDone)
 			c.line("done()")
@@ -1634,7 +1651,7 @@ func (g *generator) emitInstruction(c *code, fn *descFunction, insn bytecode.Byt
 		g.iv.endOfFlow()
 
 		return nil
-	case *bytecode.Fail[word.Uint]:
+	case *bytecode.Fail[W]:
 		if err := g.emitFail(c, fn, x); err != nil {
 			return err
 		}
@@ -1658,7 +1675,7 @@ func reg(id regId) string { return fmt.Sprintf("r%d", id) }
 // its declared width, or 64 for a native (field-element) register, which is a
 // single uint64 local — a field value fits uint64 but need not be reduced mod
 // P (see regWidth, which additionally guards the modulus precondition).
-func widthOf(r descriptor.Register[word.Uint]) uint {
+func widthOf[W word.Word[W]](r descriptor.Register[W]) uint {
 	if r.IsNative() {
 		return 64
 	}
@@ -1666,7 +1683,7 @@ func widthOf(r descriptor.Register[word.Uint]) uint {
 	return r.Bitwidth().Unwrap()
 }
 
-func (g *generator) regWidth(fn *descFunction, id regId) (uint, error) {
+func (g *generator[W]) regWidth(fn *descFunction[W], id regId) (uint, error) {
 	r := fn.Register(id)
 	if r.IsNative() {
 		// A native (field-element) register is a single uint64 local when the
@@ -1692,9 +1709,9 @@ func (g *generator) regWidth(fn *descFunction, id regId) (uint, error) {
 		r.Name(), r.Bitwidth().Unwrap())
 }
 
-// uintConst converts a word.Uint constant into a uint64, erroring on wider
+// uintConst converts a word constant into a uint64, erroring on wider
 // constants (which only occur alongside wide registers, equally unsupported).
-func uintConst(w word.Uint) (uint64, error) {
+func uintConst[W word.Word[W]](w W) (uint64, error) {
 	if !w.FitsWithin(64) {
 		return 0, fmt.Errorf("gogen: constant 0x%s wider than 64 bits unsupported", w.Text(16))
 	}
@@ -1706,18 +1723,14 @@ func uintConst(w word.Uint) (uint64, error) {
 // supporting up to 128 bits via the lo/hi pair representation.  The lowering
 // passes introduce wide masks (e.g. the 0xff…ff produced by bitwise lowering)
 // which then flow through the arithmetic emitters like any other wide value.
-func constOperand(w word.Uint) (operand, error) {
-	if !w.FitsWithin(128) {
-		return operand{}, fmt.Errorf("gogen: constant 0x%s wider than 128 bits unsupported", w.Text(16))
-	}
-
-	return exactWide(w.BigInt()), nil
+func constOperand[W word.Word[W]](w W) operand {
+	return exactWide(w.BigInt())
 }
 
 // hasNativeDataLine reports whether a memory has a field-element (native) data
 // line, which has no fixed bit-width and so cannot cross the JSON byte boundary
 // the main harness uses.
-func hasNativeDataLine(info memInfo) bool {
+func hasNativeDataLine[W word.Word[W]](info memInfo[W]) bool {
 	for _, r := range info.geom.DataRegisters() {
 		if r.IsNative() {
 			return true
@@ -1727,8 +1740,8 @@ func hasNativeDataLine(info memInfo) bool {
 	return false
 }
 
-func (g *generator) classifyMemory(m *descriptor.Memory[word.Uint]) (memInfo, error) {
-	info := memInfo{name: m.Name(), varName: g.uniqueName("zkc_" + sanitize(m.Name())), geom: *m}
+func (g *generator[W]) classifyMemory(m *descriptor.Memory[W]) (memInfo[W], error) {
+	info := memInfo[W]{name: m.Name(), varName: g.uniqueName("zkc_" + sanitize(m.Name())), geom: *m}
 	// All memory traffic moves through uint64 cells.  The registers are
 	// concatenated into a fresh slice since appending to the address registers
 	// would write into the (shared) program being compiled.
@@ -1776,7 +1789,7 @@ func (g *generator) classifyMemory(m *descriptor.Memory[word.Uint]) (memInfo, er
 }
 
 // toU64s converts SROM contents into plain uint64s for baking.
-func toU64s(words []word.Uint) ([]uint64, error) {
+func toU64s[W word.Word[W]](words []W) ([]uint64, error) {
 	out := make([]uint64, len(words))
 
 	for i, w := range words {
@@ -1795,7 +1808,7 @@ func toU64s(words []word.Uint) ([]uint64, error) {
 // array ([...]) lets the Go compiler drop bounds checks when the index is
 // provably in range, and the narrowest Go type covering every baked value keeps
 // large ROMs small (reads explicitly widen back to the VM's uint64 cell type).
-func sromLiteral(info memInfo) string {
+func sromLiteral[W word.Word[W]](info memInfo[W]) string {
 	elem := info.elemType
 	if len(info.contents) == 0 {
 		return "[...]" + elem + "{}"
@@ -1845,7 +1858,7 @@ func staticElemType(contents []uint64) string {
 
 // uniqueName reserves a sanitized identifier, suffixing on collision (distinct
 // ZkC names may sanitize to the same Go identifier).
-func (g *generator) uniqueName(name string) string {
+func (g *generator[W]) uniqueName(name string) string {
 	for i := 0; ; i++ {
 		candidate := name
 		if i > 0 {
