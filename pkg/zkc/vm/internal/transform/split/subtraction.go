@@ -243,6 +243,7 @@ func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W]
 			rhs = lazy.IfDefault(i < nChunks, lazy.Read(i, matrix.chunks))
 			c   = lazy.IfDefault(i < nConstants, lazy.Read(i, constants))
 		)
+
 		chunkBitwidth := chunkBitwidth(alloc, lhs)
 		// Exclude the sign bit from the chunk width only in the chunk that consumes the last target limb.
 		if stack.Size() == 0 && chunkBitwidth > 0 && hasSignedBit {
@@ -338,7 +339,7 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 
 // isLastChunkSignBit reports whether the final chunk holds only the sign bit.
 // Its sole target must be a u1 register, not coming from a register split.
-// As it is used before borrow insertion, the chunk must have no sources and 
+// As it is used before borrow insertion, the chunk must have no sources and
 // a zero constant.
 func isLastChunkSignBit[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
 	return chunk.bitwidth == 1 && len(chunk.targets) == 1 &&
