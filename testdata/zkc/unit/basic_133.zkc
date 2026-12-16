@@ -1,0 +1,11 @@
+pub input data(address:u8) -> (word:u16)
+pub output result(address:u8) -> (word:u32)
+
+// OP_CSUB with a narrow constant and single-limb source, but a u32 target (>
+// KOALABEAR_16 bandwidth).
+fn main() {
+    var x:u16 = data[0]
+    var y:u32 = 5 - (x as u32)
+    result[0] = y
+    return
+}

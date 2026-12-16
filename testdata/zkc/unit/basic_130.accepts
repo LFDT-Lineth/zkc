@@ -1,0 +1,10 @@
+{"data": "0x0000", "borrow": "0x01", "result": "0xfeffffffff"}
+{"data": "0x0001", "borrow": "0x01", "result": "0xff00000000"}
+{"data": "0x0002", "borrow": "0x01", "result": "0xff00000001"}
+{"data": "0x00ff", "borrow": "0x01", "result": "0xff000000fe"}
+{"data": "0x0100", "borrow": "0x01", "result": "0xff000000ff"}
+{"data": "0x7fff", "borrow": "0x01", "result": "0xff00007ffe"}
+{"data": "0x8000", "borrow": "0x01", "result": "0xff00007fff"}
+{"data": "0xabcd", "borrow": "0x01", "result": "0xff0000abcc"}
+{"data": "0xfffe", "borrow": "0x01", "result": "0xff0000fffd"}
+{"data": "0xffff", "borrow": "0x01", "result": "0xff0000fffe"}

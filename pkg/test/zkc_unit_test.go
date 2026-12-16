@@ -553,6 +553,22 @@ func Test_ZkcUnit_Basic_129(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/basic_129", DEFAULT_UNIT_CONFIG.GoGen(false).Constraints(false))
 }
 
+func Test_ZkcUnit_Basic_130(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic_130", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Basic_131(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic_131", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Basic_132(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic_132", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Basic_133(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic_133", DEFAULT_UNIT_CONFIG)
+}
+
 // End of CSUB cases
 
 // ===================================================================
@@ -1799,6 +1815,18 @@ func Test_ZkcUnit_Mul_07(t *testing.T) {
 // makes the multiplication exceed the bandwidth)
 func Test_ZkcUnit_Mul_08(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/mul_08", DEFAULT_UNIT_CONFIG)
+}
+
+// u8 * 21-bit constant into destructured u16::u16 (product fits KoalaBear_16
+// bandwidth, but target exceeds it)
+func Test_ZkcUnit_Mul_09(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_09", DEFAULT_UNIT_CONFIG)
+}
+
+// u16 * u8 into destructured u16::u16 (product fits KoalaBear_16 bandwidth,
+// but target exceeds it)
+func Test_ZkcUnit_Mul_10(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_10", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
