@@ -98,19 +98,16 @@ func lowerRelationalSkipIf[W Word[W]](
 	lhs, rhs, skipOnZero := normalizeRelational(si)
 	lhsWidth := registers.Register(lhs).Bitwidth().Unwrap()
 	rhsWidth := registers.Register(rhs).Bitwidth().Unwrap()
-	// Determine number of bits required to hold the result of the subtraction, plus the sign bit.
-	castBandWidth := max(lhsWidth, rhsWidth) + 1
+	opWidth := max(lhsWidth, rhsWidth)
 
 	zero := word.Const64[W](0)
-	// create temporary (throw away) register
-	lo := registers.Allocate("lcm", util.Some(castBandWidth-1))
-	// create sign bit for comparison
+	lo := registers.Allocate("lcm", util.Some(opWidth))
 	sign := registers.Allocate("lcm", util.Some[uint](1))
 	//
 	insns := []Bytecode[W]{
 		// sign::lo = lhs - rhs
 		bytecode.SubVecConst([]bytecode.RegisterId{lo, sign}, []bytecode.RegisterId{lhs, rhs}, zero,
-			util.Cast[uint16](castBandWidth)),
+			util.Cast[uint16](opWidth)),
 	}
 	// Finally emit the SkipIf with the appropriate condition on the sign bit
 	finalCond := bytecode.CONDITION_EQ
@@ -165,20 +162,17 @@ func lowerRelationalSkipIfConst[W Word[W]](
 		// yields one bit for it (BitLen of -1).
 		rhsWidth = 1
 	}
-	// Determine number of bits required to hold the result of the
-	// subtraction, plus the sign bit.
-	castBandWidth := max(lhsWidth, rhsWidth) + 1
+	// The sign bit is a separate output, so both lo and SubVecConst use the operand width.
+	opWidth := max(lhsWidth, rhsWidth)
 
 	zero := word.Const64[W](0)
-	// create temporary (throw away) register
-	lo := registers.Allocate("lcm", util.Some(castBandWidth-1))
-	// create sign bit for comparison
+	lo := registers.Allocate("lcm", util.Some(opWidth))
 	sign := registers.Allocate("lcm", util.Some[uint](1))
 	//
 	insns := []Bytecode[W]{
 		// sign::lo = lhs - constant
 		bytecode.SubVecConst([]bytecode.RegisterId{lo, sign}, []bytecode.RegisterId{lhs}, constant,
-			util.Cast[uint16](castBandWidth)),
+			util.Cast[uint16](operandWidth)),
 	}
 	// Finally emit the SkipIf with the appropriate condition on the sign bit
 	finalCond := bytecode.CONDITION_EQ
