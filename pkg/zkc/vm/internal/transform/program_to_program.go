@@ -162,7 +162,7 @@ func (p programToProgram[W1, W2]) lowerBytecode(b bytecode.Bytecode[W1]) bytecod
 		var sources = make([]bytecode.Operand[W2], len(b.Sources))
 		//
 		for i, s := range b.Sources {
-			sources[i] = p.convertOperandVector(s)
+			sources[i] = p.convertIntrinsicOperand(s)
 		}
 		//
 		return &bytecode.Intrinsic[W2]{Op: b.Op, Targets: b.Targets, Sources: sources}
@@ -224,6 +224,30 @@ func (p programToProgram[W1, W2]) convertOperandVector(o bytecode.Operand[W1]) b
 	}
 	//
 	return bytecode.NewConstantOperand(nconstants...)
+}
+
+// convertIntrinsicOperand re-types an operand of an intrinsic.  Unlike any
+// other operand, a constant here is a single value which need not fit the
+// target word (see split.Operand).  Such a constant is cut into a run of
+// limbs, each exactly as wide as the bandwidth of the target word, with the
+// most significant limb first.  Nothing records that width: the intrinsic
+// executors recover it from the word type itself (see
+// interpreter.loadIntrinsicOperand).
+func (p programToProgram[W1, W2]) convertIntrinsicOperand(o bytecode.Operand[W1]) bytecode.Operand[W2] {
+	if o.IsRegisterVector() || len(o.AsConstants()) != 1 || o.AsConstant().FitsWithin(p.bandwidth) {
+		return p.convertOperandVector(o)
+	}
+	//
+	var (
+		limbs  = descriptor.SplitConstantReversed(o.AsConstant(), p.bandwidth)
+		nlimbs = make([]W2, len(limbs))
+	)
+	//
+	for i, l := range limbs {
+		nlimbs[i] = p.convertConstant(l)
+	}
+	//
+	return bytecode.NewConstantOperand(nlimbs...)
 }
 
 func (p programToProgram[W1, W2]) convertConstant(c W1) W2 {

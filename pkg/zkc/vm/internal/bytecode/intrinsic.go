@@ -25,12 +25,14 @@ import (
 // supported operations are:
 //
 //   - DIV_HINT, which reads exactly two arguments (dividend, divisor) and
-//     writes exactly three returns (quotient, remainder, range witness) for a
-//     division hint (i.e. as produced by the LowerDivisions transform).
-//     Specifically, quotient = dividend / divisor, remainder = dividend %
-//     divisor and witness = divisor - remainder - 1, with correctness validated
-//     by subsequent arithmetic checks.  A zero divisor aborts execution with a
-//     division-by-zero error.
+//     writes either two returns (quotient, remainder) or three (quotient,
+//     remainder, range witness) for a division hint (i.e. as produced by the
+//     LowerDivisions transform).  Specifically, quotient = dividend / divisor,
+//     remainder = dividend % divisor and witness = divisor - remainder - 1,
+//     with correctness validated by subsequent arithmetic checks.  The witness
+//     is omitted when those checks compute it themselves (as for a constant
+//     divisor).  A zero divisor aborts execution with a division-by-zero
+//     error.
 //   - WIDE_SHL, which reads exactly two arguments (value, shift amount) and
 //     writes exactly one return (result), computing result = value << shift
 //     truncated to the total bitwidth of the target vector.  This mirrors the
@@ -94,9 +96,13 @@ func (p *Intrinsic[W]) Validate(env Environment[W]) ([]error, bool) {
 	)
 	// NOTE: Intrinsic does not need to validate its target/source vectors since
 	// these are never actually translated as concatenations.
+	//
+	// A constant operand is a single value held as one or more limbs.  A value
+	// wider than the machine word is a run of limbs, each as wide as the word's
+	// bandwidth, with the most significant limb first.
 	for _, s := range p.Sources {
-		if s.IsConstant() && len(s.AsConstants()) != 1 {
-			errs = append(errs, fmt.Errorf("%d constant operand(s) found, expected 1", len(s.AsConstants())))
+		if s.IsConstant() && len(s.AsConstants()) == 0 {
+			errs = append(errs, fmt.Errorf("empty constant operand"))
 		}
 	}
 	// Operation-specific validation
@@ -106,8 +112,8 @@ func (p *Intrinsic[W]) Validate(env Environment[W]) ([]error, bool) {
 			extras = append(extras, fmt.Errorf("div hint expects 2 arguments (found %d)", len(p.Sources)))
 		}
 		//
-		if len(p.Targets) != 3 {
-			extras = append(extras, fmt.Errorf("div hint expects 3 returns (found %d)", len(p.Targets)))
+		if len(p.Targets) != 2 && len(p.Targets) != 3 {
+			extras = append(extras, fmt.Errorf("div hint expects 2 or 3 returns (found %d)", len(p.Targets)))
 		}
 	case WIDE_SHL:
 		if len(p.Sources) != 2 {

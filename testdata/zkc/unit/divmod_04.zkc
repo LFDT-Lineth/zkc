@@ -1,0 +1,38 @@
+pub input data(address:u16) -> (v:u128)
+
+// Combined division / remainder ("/%") with a constant divisor wider than a
+// machine word, checked against the plain "/" and "%" operators and the
+// expected inputs.
+
+fn main() {
+    var x:u128 = data[0]
+
+    var q_exp:u128 = data[1]
+    var r_exp:u128 = data[2]
+
+    var q:u128 = 0
+    var r:u128 = 0
+
+    q, r = x /% 0xFFFFFFFF00000001
+
+    var q_straight:u128 = x / 0xFFFFFFFF00000001
+    var r_straight:u128 = x % 0xFFFFFFFF00000001
+
+    if q != q_straight {
+        fail
+    }
+
+    if q != q_exp {
+        fail
+    }
+
+    if r != r_straight {
+        fail
+    }
+
+    if r != r_exp {
+        fail
+    }
+
+    return
+}

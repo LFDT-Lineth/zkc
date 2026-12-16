@@ -1,0 +1,23 @@
+pub input data(address:u16) -> (v:u128)
+
+// Division / Remainder with a constant wider than a machine word
+
+fn main() {
+    var x:u128 = data[0]
+
+    var q_exp:u128 = data[1]
+    var r_exp:u128 = data[2]
+
+    var q:u128 = x / 0xFFFFFFFF00000001
+    var r:u128 = x % 0xFFFFFFFF00000001
+
+    if q_exp != q {
+        fail
+    }
+
+    if r_exp != r {
+        fail
+    }
+
+    return
+}

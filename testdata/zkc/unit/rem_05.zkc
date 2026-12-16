@@ -1,0 +1,20 @@
+pub input data(address:u8) -> (v:u384)
+
+// Modular multiplication over the P-384 base field: the remainder of a u768
+// product by a 384-bit constant.
+
+fn mulmod(a:u384, b:u384) -> (res:u384) {
+    res = (((a as u768) * (b as u768)) % 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFF0000000000000000FFFFFFFF) as u384
+}
+
+fn main() {
+    var a:u384 = data[0]
+    var b:u384 = data[1]
+    var c:u384 = data[2]
+
+    if mulmod(a, b) != c {
+        fail
+    }
+
+    return
+}

@@ -1602,7 +1602,13 @@ func (p *Interpreter[W]) executeDivHint(pc, n uint32, targets, sources encoding.
 		return pc, p.failure("arithmetic underflow")
 	}
 	// Distribute quotient, remainder and witness across their target vectors.
+	// The witness has no target when the subsequent checks compute it
+	// themselves (see Intrinsic).
 	for _, val := range []*big.Int{q, r, w} {
+		if !targets.HasNext() {
+			break
+		}
+		//
 		if err := p.storeIntrinsicResult(regs, &targets, val, stack); err != nil {
 			return pc, err
 		}
@@ -1734,13 +1740,17 @@ func packOperand[W word.Word[W]](regs []descriptor.Register[W], iter *encoding.O
 		cur                       W
 		off                       uint
 	)
-	// A constant operand is single value by construction.
+	// A constant operand is a run of limbs, each as wide as the word's
+	// bandwidth, most significant first (see transform.ProgramToProgram).  They
+	// are therefore the machine words of the value already, in reverse order.
 	if isConst {
-		if nbOfValues != 1 {
-			panic(fmt.Sprintf("constant operand expect 1 value, got %d", nbOfValues))
+		words = make([]W, nbOfValues)
+		//
+		for i := range words {
+			words[i] = pool[base+nbOfValues-1-uint16(i)]
 		}
-
-		return []W{pool[base]}
+		//
+		return words
 	}
 	//
 	for i := int(nbOfValues) - 1; i >= 0; i-- {
@@ -1873,8 +1883,10 @@ func intrinsicVectorWidth[W word.Word[W]](regs []descriptor.Register[W], iter *e
 }
 
 // loadIntrinsicOperand reconstructs the value of a single hint operand from the
-// next (base, len) pair in the iterator.  A constant operand reads its (single
-// limb, see split.SplitOperand) value from the constant pool.  For a register
+// next (base, len) pair in the iterator.  A constant operand reads its value
+// from the constant pool: a value wider than the machine word is a run of
+// limbs, each as wide as the word's bandwidth, most significant first (see
+// transform.ProgramToProgram).  For a register
 // vector: register splitting lays limbs out most-significant first (see
 // split.NewLimbsMap), so the lowest-indexed register (base) holds the
 // most-significant limb.  The value is therefore accumulated from the
@@ -1889,11 +1901,16 @@ func loadIntrinsicOperand[W word.Word[W]](regs []descriptor.Register[W], iter *e
 	)
 	//
 	if isConst {
-		if nbOfValues != 1 {
-			panic(fmt.Sprintf("constant operand expect 1 value, got %d", nbOfValues))
+		var bandwidth = pool[base].Bandwidth()
+		//
+		value.Set(pool[base].BigInt())
+		//
+		for i := uint16(1); i < nbOfValues; i++ {
+			value.Lsh(value, bandwidth)
+			value.Or(value, pool[base+i].BigInt())
 		}
-
-		return pool[base].BigInt()
+		//
+		return value
 	}
 	//
 	for i := uint16(0); i < nbOfValues; i++ {
