@@ -87,6 +87,11 @@ func (p RegisterName) Base() string {
 	return p.base
 }
 
+// IsSplit determines whether or not this name has a limb index or not.
+func (p RegisterName) IsSplit() bool {
+	return p.limb.HasValue()
+}
+
 // Index returns the optional limb identifier of this register name.
 func (p RegisterName) Index() util.Option[uint] {
 	return p.limb
