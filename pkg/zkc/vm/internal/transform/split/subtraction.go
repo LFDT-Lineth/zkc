@@ -286,7 +286,7 @@ func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W
 		if i+1 < len(chunks) {
 			// For the last but one chunk, if the last chunk is a sign bit
 			// use its sign register as the borrow instead of allocating a new one.
-			// and then drop the last chunk.
+			// and then drop.
 			if i == len(chunks)-2 && isLastChunkSignBit(alloc, chunks[i+1]) {
 				chunks[i].targets = append(chunks[i].targets, chunks[i+1].targets[0])
 				// Drop the last chunk, as it was combined into the previous chunk.
@@ -324,6 +324,10 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
+	}
+	// The sign bit equals the incoming borrow. A wider limb stays a CSUB: 0 - b
+	if isBorrowSign(alloc, chunk) {
+		return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
