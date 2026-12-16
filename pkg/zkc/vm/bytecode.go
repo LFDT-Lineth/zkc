@@ -226,9 +226,7 @@ func NewOutputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[u
 	return descriptor.NewOutputRegister(name, bitwidth, padding)
 }
 
-// IsSubtractWithBorrow reports whether this arithmetic instruction is a
-// "subtract with borrow", i.e. the target registers are wide enough to hold the
-// subtraction result including its sign/borrow bit.
+// IsSubtractWithBorrow checks whether or not this corresponds with a "subtract with borrow" operation, or not.
 func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.RegisterMap[W]) bool {
 	var (
 		lhsBitwidth = descriptor.BitwidthOf(env, code.Target...).Unwrap()
@@ -236,12 +234,6 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 	)
 	if code.Op == OP_CSUB {
 		rhsBitwidth = descriptor.CalculateCSubBitwidth(code.Source, code.Constant, code.Bitwidth, env).Unwrap()
-		// When the sign already has a dedicated trailing u1 target, don't count
-		// it again in the width; otherwise keep it so an underflowing final limb
-		// is caught. See IsFinalLimbWithDedicatedSignBit.
-		if IsFinalLimbWithDedicatedSignBit(env, code.Target, code.Bitwidth) {
-			rhsBitwidth--
-		}
 	} else {
 		rhsBitwidth = descriptor.CalculateSubBitwidth(code.Source, code.Constant, env).Unwrap()
 	}
@@ -263,14 +255,6 @@ func LimbWidths(maxWidth uint, regWidth uint) []uint {
 // is where the sign bit of a subtraction result is materialised.
 func HasSignedBit[W word.Word[W]](env descriptor.RegisterMap[W], targets ...RegisterId) bool {
 	return descriptor.HasSignedBit(env, targets...)
-}
-
-// IsFinalLimbWithDedicatedSignBit reports whether targets describe the final
-// limb of a (possibly split) CSUB whose result sign already occupies a
-// dedicated trailing u1 target register.
-func IsFinalLimbWithDedicatedSignBit[W word.Word[W]](env descriptor.RegisterMap[W], targets []RegisterId,
-	opWidth uint16) bool {
-	return descriptor.IsFinalLimbWithDedicatedSignBit(env, targets, opWidth)
 }
 
 // ============================================================================

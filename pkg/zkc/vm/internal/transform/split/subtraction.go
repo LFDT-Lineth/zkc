@@ -241,8 +241,12 @@ func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W]
 			rhs = lazy.IfDefault(i < nChunks, lazy.Read(i, matrix.chunks))
 			c   = lazy.IfDefault(i < nConstants, lazy.Read(i, constants))
 		)
+		chunkBitwidth := chunkBitwidth(alloc, lhs)
+		if descriptor.HasSignedBit(alloc, lhs...) {
+			chunkBitwidth--
+		}
 		//
-		codes = append(codes, partSub[W]{lhs, mapSubRhs(rhs, alloc), c, chunkBitwidth(alloc, lhs)})
+		codes = append(codes, partSub[W]{lhs, mapSubRhs(rhs, alloc), c, chunkBitwidth})
 	}
 	// Handle overhangs.  This arises e.g. when assigning a small constant to a
 	// wide target register.

@@ -575,7 +575,7 @@ func NewRet[W word.Word[W]]() *Ret[W] {
 // This depends on the arithmetic operation in question :
 // - addition and subtraction, this is zero
 // - multiplication it is one
-// - constant subtraction, zero only for a one-bit target, which copies the borrow into the sign bit
+// - constant subtraction, has no unused constant
 func IsUnusedConstant[W word.Word[W]](op Operation, constant W, target_bitwidth uint16) bool {
 	switch op {
 	case OP_ADD, OP_ADDMOD_P:
