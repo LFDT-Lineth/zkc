@@ -170,8 +170,11 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	// NOTE: by breaking up subtractions, we guarantee here that there at most
 	// two source limbs.
 	util.Assert(len(insn.Source) <= 2, "internal failure")
-	// Split into the initial set of chunks.
-	var chunks, context = initialiseSubChunks(mapping, alloc, insn.Target, insn.Source, insn.Constant, insn.Bitwidth)
+	// Compare the full target width with the operation width before splitting.
+	var (
+		hasSignedBit    = descriptor.HasSignedBit(mapping, insn.Bitwidth, insn.Target...)
+		chunks, context = initialiseSubChunks(mapping, alloc, insn.Target, insn.Source, insn.Constant, hasSignedBit)
+	)
 	// A zero assignment of the form "0 = a - b" (a zero-width target, two operands and
 	// no constant) asserts a == b.  Split limb-wise, this is exactly asserting a_i == b_i
 	// for every limb independently, which requires NO borrow chain — equal values have
@@ -182,7 +185,7 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	// for this case we leave the chunks as independent per-limb assertions.
 	if !isZeroDifference(mapping, insn) {
 		// Next, add borrow lines as needed
-		chunks = insertSubBorrowLines(alloc, chunks)
+		chunks = insertSubBorrowLines(alloc, chunks, hasSignedBit)
 	}
 	// Handle CSUB case
 	if insn.Op == bytecode.OP_CSUB {
@@ -216,12 +219,10 @@ func isZeroDifference[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[
 // least-significant-first chunks, then assigns target limbs to each chunk
 // according to the number of bits the corresponding RHS can produce.
 func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W],
-	targets, sources []RegisterId, constant W, opWidth uint16) ([]partSub[W], []Bytecode[W]) {
+	targets, sources []RegisterId, constant W, hasSignedBit bool) ([]partSub[W], []Bytecode[W]) {
 	//
 	var (
 		zero W
-		// Compare the full target width with the operation width before splitting.
-		hasSignedBit = descriptor.HasSignedBit(mapping, opWidth, targets...)
 		// Extract register width
 		regWidth = mapping.RegisterWidth()
 		// Determine target limbs
@@ -287,15 +288,14 @@ func mapSubRhs[W word.Word[W]](rhs []util.Option[RegisterId], alloc Allocator[W]
 //
 // If the final chunk holds only the sign bit, the preceding chunk writes its
 // borrow directly to the sign register and the final chunk is removed for efficiency.
-func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W]) []partSub[W] {
+func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W], hasSignedBit bool) []partSub[W] {
 	//
 	for i := range len(chunks) {
 		// u1 borrow lines are always required for subtraction.
 		if i+1 < len(chunks) {
-			// For the last but one chunk, if the last chunk is a sign bit
-			// use its sign register as the borrow instead of allocating a new one.
-			// and then drop.
-			if i == len(chunks)-2 && isLastChunkSignBit(alloc, chunks[i+1]) {
+			// For the last but one chunk, reuse the sign register as the final borrow
+			// only if it occupies its own chunk.
+			if i == len(chunks)-2 && hasSignedBit && isStandaloneBitChunk(chunks[i+1]) {
 				chunks[i].targets = append(chunks[i].targets, chunks[i+1].targets[0])
 				// Drop the last chunk, as it was combined into the previous chunk.
 				return chunks[:i+1]
@@ -337,12 +337,9 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 }
 
-// isLastChunkSignBit reports whether the final chunk holds only the sign bit.
-// Its sole target must be a u1 register, not coming from a register split.
-// As it is used before borrow insertion, the chunk must have no sources and
-// a zero constant.
-func isLastChunkSignBit[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
+// isStandaloneBitChunk reports whether the chunk has a single one-bit target,
+// no source registers and a zero constant.
+func isStandaloneBitChunk[W word.Word[W]](chunk partSub[W]) bool {
 	return chunk.bitwidth == 1 && len(chunk.targets) == 1 &&
-		!alloc.Register(chunk.targets[0]).IsSplitLimb() &&
 		len(chunk.sources) == 0 && chunk.constant.Cmp64(0) == 0
 }

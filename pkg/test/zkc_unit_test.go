@@ -572,10 +572,14 @@ func Test_ZkcUnit_Basic_134(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/basic/basic_134", DEFAULT_UNIT_CONFIG)
 }
 
-// End of CSUB cases
-
 func Test_ZkcUnit_Basic_135(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/basic/basic_135", DEFAULT_UNIT_CONFIG)
+}
+
+// End of CSUB cases
+
+func Test_ZkcUnit_Basic_136(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic/basic_136", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
