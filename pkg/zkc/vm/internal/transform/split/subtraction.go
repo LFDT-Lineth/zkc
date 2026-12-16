@@ -14,8 +14,6 @@
 package split
 
 import (
-	"strings"
-
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/lazy"
@@ -326,10 +324,6 @@ func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Byteco
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
-	}
-	// The sign bit equals the incoming borrow. A wider limb stays a CSUB: 0 - b
-	if isBorrowSign(alloc, chunk) {
-		return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
