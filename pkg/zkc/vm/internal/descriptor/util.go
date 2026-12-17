@@ -26,9 +26,11 @@ import (
 // Example:
 //
 // b::w = (v as u17) - 1 with v u16 and b a u1
+// The operation width is 17, the target width is 17
 // b is the top bit of the unsigned result, not a sign bit.
 //
 // b::w = (v - 1) as u17 with v u16 and b a u1
+// The operation width is 16 and widen to 17 to fit the target width.
 // b is a sign bit.
 func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], opWidth uint16, targets ...RegisterId) bool {
 	if len(targets) == 0 {
