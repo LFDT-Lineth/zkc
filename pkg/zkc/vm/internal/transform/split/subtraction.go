@@ -82,15 +82,17 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 			return true
 		}
 	}
+	// Check if the target width exceeds the bandwidth and cannot be held in a single limb.
+	if bitwidth > mapping.BandWidth() {
+		return true
+	}
 	// A CSUB immediate is the minuend, so it is split into register-width limbs
-	// whenever it does not fit, or when the target is wider than the bandwidth and
-	// so cannot be held in a single limb.
+	// whenever it does not fit
 	if insn.Op == bytecode.OP_CSUB {
-		return !insn.Constant.FitsWithin(mapping.RegisterWidth()) || bitwidth > mapping.BandWidth()
+		return !insn.Constant.FitsWithin(mapping.RegisterWidth())
 	}
 	//
-	return (!insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()) ||
-		bitwidth > mapping.BandWidth()
+	return !insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
