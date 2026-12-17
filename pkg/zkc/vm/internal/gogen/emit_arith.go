@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 )
 
 // On the word.Uint machine arithmetic is exact — accumulation never overflows
