@@ -1,0 +1,1 @@
+{"data.address@u16": [0, 0, 0, 0], "data.word@u16": [0, 0, 0, 1], "data.$access_bit@u1": [0, 0, 0, 1], "f.x@u16": [1], "f.y@u16": [1], "f.probe@u24": [10000000], "main.x@u16": [1], "main.y@u16": [1], "main.$2@u16": [0], "main.$ret@u1": [1], "main.(inv main:y)": [1]}

@@ -112,7 +112,7 @@ func alignModule[F field.Element[F]](config Config, scMod sc.Module[F], trMod tr
 		descriptors = make([]trace.ColumnDescriptor, width)
 		columns     = make([]array.Array[F], width)
 		regmap      = make(map[string]uint)
-		seen        = make([]bool, trMod.Width())
+		seen        = make([]bool, width)
 	)
 	// Initialise column map and descriptors.  NOTE: every register of the schema
 	// gets a descriptor, regardless of whether the corresponding column is
@@ -167,7 +167,7 @@ func alignModule[F field.Element[F]](config Config, scMod sc.Module[F], trMod tr
 		} else if reg.IsConstant() && col != nil {
 			errors = append(errors,
 				fmt.Errorf("found constant column '%s' from module '%s' in trace", reg.Name(), scMod.Name()))
-		} else if !config.Expanding && !reg.IsConstant() && col == nil {
+		} else if !config.Expanding && !scMod.IsStatic() && !reg.IsConstant() && col == nil {
 			errors = append(errors,
 				fmt.Errorf("missing computed column '%s' from module '%s' of expanded trace", reg.Name(), scMod.Name()))
 		}

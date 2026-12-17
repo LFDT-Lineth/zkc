@@ -18,6 +18,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	test_util "github.com/LFDT-Lineth/zkc/pkg/test/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
 )
 
@@ -1730,7 +1731,15 @@ func Test_ZkcUnit_RangeCheck_08(t *testing.T) {
 }
 
 func Test_ZkcUnit_RangeCheck_09(t *testing.T) {
-	checkZkcUnit(t, "zkc/unit/range_check_09", DEFAULT_UNIT_CONFIG)
+	// The expanded trace of the test is not compatible with GF_8209.
+	config := DEFAULT_UNIT_CONFIG.Fields(
+		field.GOLDILOCKS_32,
+		field.MAMABEAR_32,
+		field.MAMABEAR2_32,
+		field.KOALABEAR_16,
+		field.KOALABEAR_24,
+	)
+	checkZkcUnit(t, "zkc/unit/range_check_09", config)
 }
 
 // ===================================================================
