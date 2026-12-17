@@ -101,6 +101,7 @@ func lowerRelationalSkipIf[W Word[W]](
 	opWidth := max(lhsWidth, rhsWidth)
 
 	zero := word.Const64[W](0)
+	// create temporary (throw away) register
 	lo := registers.Allocate("lcm", util.Some(opWidth))
 	sign := registers.Allocate("lcm", util.Some[uint](1))
 	//
@@ -166,6 +167,7 @@ func lowerRelationalSkipIfConst[W Word[W]](
 	opWidth := max(lhsWidth, rhsWidth)
 
 	zero := word.Const64[W](0)
+	// create temporary (throw away) register
 	lo := registers.Allocate("lcm", util.Some(opWidth))
 	sign := registers.Allocate("lcm", util.Some[uint](1))
 	//
