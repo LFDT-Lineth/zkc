@@ -135,15 +135,17 @@ func (p *fieldCastHelpers[W]) ensure(widths []uint, total uint) uint {
 	)
 	// Input registers: the target limbs of the 𝔽→uint extraction.
 	for i, width := range widths {
+		var ithName = descriptor.BaseRegisterName(fmt.Sprintf("arg%d", i))
+		//
 		inputs[i] = bytecode.RegisterId(len(regs))
-		regs = append(regs, descriptor.NewInputRegister(fmt.Sprintf("arg%d", i), util.Some(width), padding))
+		regs = append(regs, descriptor.NewInputRegister(ithName, util.Some(width), padding))
 	}
 	// Reconstruct the value being checked.  A single-limb target already is the
 	// value; multiple limbs are concatenated (least-significant first).
 	valueReg := inputs[0]
 	if len(inputs) > 1 {
 		valueReg = bytecode.RegisterId(len(regs))
-		regs = append(regs, descriptor.NewComputedRegister("value", util.Some(total), padding))
+		regs = append(regs, descriptor.NewComputedRegister(descriptor.BaseRegisterName("value"), util.Some(total), padding))
 		code = append(code, bytecode.AssignV[W]([]bytecode.RegisterId{valueReg}, util.Cast[uint16](total), inputs...))
 	}
 	// Assign the modulus
@@ -151,7 +153,7 @@ func (p *fieldCastHelpers[W]) ensure(widths []uint, total uint) uint {
 	// value < P → skip the fail (canonical); otherwise fall through and fail.
 	code = append(code,
 		//bytecode.LoadConst(pReg, pConst),
-		bytecode.NewSkipIf[W](bytecode.CONDITION_LT, 1,
+		bytecode.NewSkipIf(bytecode.CONDITION_LT, 1,
 			bytecode.NewRegisterVector(valueReg),
 			bytecode.NewConstantOperand(prime)),
 		bytecode.NewFail[W](nil, nil),

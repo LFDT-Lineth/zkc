@@ -186,7 +186,9 @@ func lowerSwitchCode[W Word[W]](pc uint, sw *bytecode.Switch[W], mapping []uint,
 	}
 	// Materialise every case's match into a fresh bit register, unconditionally.
 	for j, cse := range sw.Cases {
-		bits[j] = registers.AllocateNamed(fmt.Sprintf("$b_switch_%d_case_%d", switchIndex, j+1), u1)
+		var name = descriptor.BaseRegisterName(fmt.Sprintf("$b_switch_%d_case_%d", switchIndex, j+1))
+
+		bits[j] = registers.AllocateNamed(name, u1)
 		//
 		codes = append(codes,
 			// skip_if r == v_j 2  => match, jump to "b_j = 1"
@@ -205,7 +207,8 @@ func lowerSwitchCode[W Word[W]](pc uint, sw *bytecode.Switch[W], mapping []uint,
 	// that at most one b_j is 1 (each being a bit itself).
 	//
 	var (
-		bdef = registers.AllocateNamed(fmt.Sprintf("$b_switch_%d_case_default", switchIndex), u1)
+		name = descriptor.BaseRegisterName(fmt.Sprintf("$b_switch_%d_case_default", switchIndex))
+		bdef = registers.AllocateNamed(name, u1)
 	)
 
 	codes = append(codes,

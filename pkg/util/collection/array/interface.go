@@ -43,6 +43,8 @@ type MutArray[T any] interface {
 	// This updates the array in place, and will panic if the given value is not
 	// representable in the array.
 	Append(T) MutArray[T]
+	// Get returns the element at the given row in this array.
+	Get(uint) T
 	// Returns current height of array being built
 	Height() uint
 	// Set value at given row

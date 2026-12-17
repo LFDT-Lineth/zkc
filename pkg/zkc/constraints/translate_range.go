@@ -157,7 +157,7 @@ func (p *rangeChecks[F]) rangeModule(width uint) *rangeModule[F] {
 	// Neither an output, nor native, nor static.
 	table = table.Init(fmt.Sprintf("%s%d", vm.RANGE_MODULE_PREFIX, width), false, false, false, false, false)
 	table.AddRegisters(
-		register.NewComputed(vm.RANGE_VALUE_NAME, width, padding),
+		register.NewComputed(vm.RANGE_VALUE_NAME.String(), width, padding),
 		register.NewComputed(rangeLoName, split.Lo, padding),
 		register.NewComputed(rangeHiName, split.Hi, padding),
 	)

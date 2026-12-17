@@ -856,7 +856,7 @@ func fnArgs[W vm.Word[W]](regs []vm.Register[W]) string {
 			builder.WriteString(",")
 		}
 		//
-		builder.WriteString(r.Name())
+		builder.WriteString(r.Name().String())
 		builder.WriteString(regType(r))
 	}
 	//

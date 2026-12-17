@@ -31,11 +31,3 @@ import (
 // RAM.  Then, in fact, a valid implementation might only store that 1MB of
 // information (e.g. to reduce network transport costs, or proof size, etc).
 type CheckPoint = checkpoint.CheckPoint
-
-// ShardDescriptor characterises a given shard as the combination of a
-// checkpoint, plus the number of steps to execute from that checkpoint.
-type ShardDescriptor struct {
-	CheckPoint
-	// Steps counts the number of steps executed from the previous checkpoint (or)
-	Steps uint64
-}

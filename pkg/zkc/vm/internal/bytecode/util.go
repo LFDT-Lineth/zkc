@@ -76,7 +76,7 @@ func RegisterToString[W word.Word[W]](reg RegisterId, env Environment[W]) string
 		return fmt.Sprintf("%s[0x%s]", name, val.Unwrap().Text(16))
 	}
 	//
-	return name
+	return name.String()
 }
 
 // ============================================================================

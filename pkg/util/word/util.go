@@ -24,6 +24,19 @@ func ByteWidth(bitwidth uint) uint {
 	return n + 1
 }
 
+// Convert a value in a given word format into a value in another word format.
+// Observe that, if the given value does not fit into the target representation,
+// then the outcome is undefined.
+func Convert[W1 Word[W1], W2 Word[W2]](value W1) W2 {
+	var element W2
+	//
+	if value.FitsWithin(64) {
+		return element.SetUint64(value.Uint64())
+	}
+	//
+	return element.SetBytes(value.Bytes())
+}
+
 // TrimLeadingZeros any leading zeros from this array
 func TrimLeadingZeros(bytes []byte) []byte {
 	// trim any leading zeros to ensure words are in a canonical form.
