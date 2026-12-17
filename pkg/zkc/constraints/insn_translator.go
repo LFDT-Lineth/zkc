@@ -144,8 +144,8 @@ func (p *InstructionTranslator[W, F]) translateSub(code *vm.BytecodeArith[W], en
 ) Expr[F] {
 	var (
 		// Determine whether this is a subtract with borrow
-		hasSignedBit = vm.HasSignedBit(enclosing, code.Bitwidth, code.Target...)
 		isSbb        = vm.IsSubtractWithBorrow(*code, enclosing)
+		hasSignedBit = vm.HasSignedBit(enclosing, code.Bitwidth, code.Target...)
 	)
 	//
 	if isSbb && hasSignedBit {
@@ -164,8 +164,8 @@ func (p *InstructionTranslator[W, F]) translateCSub(code *vm.BytecodeArith[W], e
 ) Expr[F] {
 	var (
 		// Determine whether this is a subtract with borrow
-		hasSignedBit = vm.HasSignedBit(enclosing, code.Bitwidth, code.Target...)
 		isSbb        = vm.IsSubtractWithBorrow(*code, enclosing)
+		hasSignedBit = vm.HasSignedBit(enclosing, code.Bitwidth, code.Target...)
 	)
 	//
 	if isSbb && hasSignedBit {

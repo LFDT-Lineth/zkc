@@ -576,7 +576,7 @@ func NewRet[W word.Word[W]]() *Ret[W] {
 // - addition and subtraction, this is zero
 // - multiplication it is one
 // - constant subtraction, has no unused constant
-func IsUnusedConstant[W word.Word[W]](op Operation, constant W, target_bitwidth uint16) bool {
+func IsUnusedConstant[W word.Word[W]](op Operation, constant W) bool {
 	switch op {
 	case OP_ADD, OP_ADDMOD_P:
 		return constant.Cmp64(0) == 0
