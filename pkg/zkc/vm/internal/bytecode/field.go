@@ -56,7 +56,7 @@ func (p *FieldArith[W]) String(env Environment[W]) string {
 	var (
 		builder        strings.Builder
 		symbol, prefix = p.Op.Symbol(), p.Op.Prefix()
-		cz 			   = IsUnusedConstant(p.Op, p.Constant)
+		cz             = IsUnusedConstant(p.Op, p.Constant)
 	)
 	//
 	builder.WriteString(prefix)
