@@ -299,38 +299,3 @@ func LimbWidths(maxWidth, registerWidth uint) []uint {
 	// Done
 	return limbs
 }
-
-// IsFinalLimbWithDedicatedSignBit reports whether targets describe the final
-// limb of a (possibly split) CSUB whose result sign already occupies a
-// dedicated trailing u1 target register.
-//
-// For a subtraction, every limb except the last has a u1 borrow appended to its
-// targets, so its total target width exceeds the operation width; the final
-// limb has no appended borrow, so its target width is no wider than the
-// operation width (this also covers an unsplit, single instruction).
-//
-//	condition 1: the limb is final (targetWidth <= opWidth)
-//
-// The result's sign, when present, is materialised as a trailing u1 target on
-// that final limb.
-//
-//	condition 2: the limb has a trailing u1 target (HasSignedBit)
-//
-// But that only holds when there is a magnitude limb in front of it; a lone u1
-// target is a genuine value (e.g. the boolean selector "u1 = 1 - a - b" for
-// switch-case selection), not a sign bit.
-//
-//	condition 3: len(targets) > 1
-//
-// The three conditions must therefore all hold. Callers use this to decide
-// whether to count the sign bit when sizing the subtraction width.
-func IsFinalLimbWithDedicatedSignBit[W word.Word[W]](env RegisterMap[W], targets []RegisterId, opWidth uint16) bool {
-	if len(targets) == 0 {
-		return false
-	}
-	//
-	targetWidth := BitwidthOf(env, targets...).Unwrap()
-	isLastLimb := targetWidth <= uint(opWidth)
-	//
-	return isLastLimb && HasSignedBit(env, opWidth, targets...) && len(targets) > 1
-}

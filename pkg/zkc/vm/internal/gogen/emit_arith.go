@@ -68,12 +68,6 @@ func (g *generator[W]) emitArith(c *code, fn *descFunction[W], x *bytecode.Arith
 		if err != nil {
 			return err
 		}
-		// The sign is already inside the operation width when this is the final
-		// limb and its sign lives in a dedicated trailing u1 target, so drop the
-		// extra sign bit that csubWrapWidth added.
-		if descriptor.IsFinalLimbWithDedicatedSignBit(fn, x.Target, x.Bitwidth) {
-			wrap--
-		}
 		// Same widening as SUB: the arithmetic width is at least the target width.
 		wrap = max(wrap, store.total)
 
