@@ -312,7 +312,6 @@ func LowerFieldCasts[W word.Word[W]]() Transform[W] {
 //
 // This is a bytecode-level transform, so it runs before the program is
 // decompiled into a word machine.
-//
 func LowerDivisions[W word.Word[W]]() Transform[W] {
 	var (
 		transformer = transform.LowerDivisions[W]

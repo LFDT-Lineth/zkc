@@ -110,7 +110,7 @@ func lowerDivisionCode[W Word[W]](b Bytecode[W], registers split.Allocator[W]) [
 //	w   = (c-1) - r                 // asserts r <= c-1 (i.e. r < c)
 //
 // This differs from a register divisor in how the remainder is bounded, size of witness register,
-// and the use of CSUB. 
+// and the use of CSUB.
 //
 // The divisor reaches the hint as a constant operand, which need not fit within
 // a machine word, so no register is ever allocated for it.
