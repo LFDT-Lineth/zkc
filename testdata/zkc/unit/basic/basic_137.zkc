@@ -1,12 +1,10 @@
-pub input data(addr:u8) -> (word:u16)
-pub output out(addr:u8) -> (word:u25)
+pub input data(addr:u8) -> (word:u8)
+pub output out(addr:u8) -> (word:u9)
 
-// On GF_8209, the top byte of lo has no corresponding source limb.
-// It must compute 0 - borrow
+// On GF_8209, only the target splits. Its top u1 holds the borrow
+// because the cast widens the subtraction result from u8 to u9.
 fn main() {
-    var x:u16 = data[0]
-    var sign:u1
-    var lo:u24
-    sign::lo = (x - 1) as u25
-    out[0] = sign::lo
+    var x:u8 = data[0]
+    var r:u9 = (3 - x) as u9
+    out[0] = r
 }

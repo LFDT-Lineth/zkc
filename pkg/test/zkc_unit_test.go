@@ -550,8 +550,7 @@ func Test_ZkcUnit_Basic_129(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_130(t *testing.T) {
-	// gogen execution passes; constraints are disabled pending #2007 (support
-	// implicit sign bit).
+	// #2007: support implicit sign bit
 	checkZkcUnit(t, "zkc/unit/basic/basic_130", DEFAULT_UNIT_CONFIG.
 		Constraints(false))
 }
@@ -577,19 +576,32 @@ func Test_ZkcUnit_Basic_135(t *testing.T) {
 }
 
 func Test_ZkcUnit_Basic_136(t *testing.T) {
-	t.Skip("#2007 split CSUB does not propagate the borrow into the implicit sign bit")
-	checkZkcUnit(t, "zkc/unit/basic/basic_136", DEFAULT_UNIT_CONFIG)
+	// #2007: support implicit sign bit
+	checkZkcUnit(t, "zkc/unit/basic/basic_136", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
-// End of CSUB cases
-
 func Test_ZkcUnit_Basic_137(t *testing.T) {
-	t.Skip("On GF_8209, split SUB copies the borrow into the top byte of lo instead of computing 0 - borrow")
-	checkZkcUnit(t, "zkc/unit/basic/basic_137", DEFAULT_UNIT_CONFIG)
+	// #2007: support implicit sign bit
+	checkZkcUnit(t, "zkc/unit/basic/basic_137", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
 func Test_ZkcUnit_Basic_138(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/basic/basic_138", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Basic_139(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic/basic_139", DEFAULT_UNIT_CONFIG)
+}
+
+// End of CSUB cases
+
+func Test_ZkcUnit_Basic_140(t *testing.T) {
+	// #2421 split SUB copies the borrow into the top byte of lo instead of computing 0 - borrow
+	checkZkcUnit(t, "zkc/unit/basic/basic_140", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
+func Test_ZkcUnit_Basic_141(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic/basic_141", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
