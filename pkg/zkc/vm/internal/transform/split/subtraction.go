@@ -189,9 +189,7 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	}
 	// Handle CSUB case
 	if insn.Op == bytecode.OP_CSUB {
-		return append(array.Map(chunks, func(_ uint, chunk partSub[W]) Bytecode[W] {
-			return csubAssignment(alloc, chunk)
-		}), context...)
+		return append(array.Map(chunks, csubAssignment[W]), context...)
 	}
 	// Convert chunks into assignments
 	return append(array.Map(chunks, subAssignment[W]), context...)
@@ -327,7 +325,7 @@ func subAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
 
 // csubAssignment lowers a chunk back into a concrete unsigned constantMinusVector
 // instruction.
-func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Bytecode[W] {
+func csubAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
 	var zero W
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
