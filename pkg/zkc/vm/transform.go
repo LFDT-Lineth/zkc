@@ -308,12 +308,11 @@ func LowerFieldCasts[W word.Word[W]]() Transform[W] {
 //	0   = y - rw1            // written into a 0-width register: asserts y == r + w + 1
 //
 // A constant divisor has a cheaper validation, which computes the range witness
-// rather than taking it as a hint (see transform.LowerDivisions).
+// rather than taking it as a hint.
 //
 // This is a bytecode-level transform, so it runs before the program is
 // decompiled into a word machine.
 //
-// NOTE: This pass must run before LowerComparisons.
 func LowerDivisions[W word.Word[W]]() Transform[W] {
 	var (
 		transformer = transform.LowerDivisions[W]
