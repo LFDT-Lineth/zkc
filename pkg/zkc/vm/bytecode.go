@@ -58,6 +58,10 @@ type Register[W Word[W]] = descriptor.Register[W]
 // bytecode RegisterId).
 type RegisterId = bytecode.RegisterId
 
+// RegisterName provides a structured naming of registers which can, for
+// example, be used to identify the limbs mapping.
+type RegisterName = bytecode.RegisterName
+
 // DISCARD is a pseudo register id marking a discarded ("_") return value.
 const DISCARD = bytecode.DISCARD
 
@@ -145,10 +149,15 @@ type BytecodeEnvironment[W Word[W]] = bytecode.Environment[W]
 type Failure = interpreter.Failure
 
 // NewBytecodeInterpreter constructs an interpreter for executing the given
-// bytecode program.  The modulus is the prime characteristic of the surrounding
-// field, used when executing native field instructions.
+// bytecode program.
 func NewBytecodeInterpreter[W word.Word[W]](program Program[W]) *Interpreter[W] {
 	return interpreter.New(program, false)
+}
+
+// NewTracingInterpreter constructs an interpreter for tracing the given
+// bytecode program.
+func NewTracingInterpreter[W word.Word[W]](program Program[W]) *Interpreter[W] {
+	return interpreter.New(program, true)
 }
 
 // CompileProgram compiles a program descriptor into an binary (i.e. executable)
@@ -191,24 +200,29 @@ func NewBytecodeFunction[W word.Word[W]](name string, kind FunctionKind, registe
 	return descriptor.NewFunction(name, registers, kind, effects, code)
 }
 
+// BaseRegisterName constructs an unsplit register name directly from a string.
+func BaseRegisterName(base string) RegisterName {
+	return descriptor.BaseRegisterName(base)
+}
+
 // NewComputedRegister constructs a computed register descriptor of the given
 // name and bit-width.  A bit-width of math.MaxUint yields a native (field)
 // register, which carries no fixed bit-width.
-func NewComputedRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewComputedRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	return descriptor.NewComputedRegister(name, bitwidth, padding)
 }
 
 // NewInputRegister constructs an input register descriptor of the given name
 // and bit-width.  A bit-width of math.MaxUint yields a native (field) register,
 // which carries no fixed bit-width.
-func NewInputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewInputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	return descriptor.NewInputRegister(name, bitwidth, padding)
 }
 
 // NewOutputRegister constructs an output register descriptor of the given name
 // and bit-width.  A bit-width of math.MaxUint yields a native (field) register,
 // which carries no fixed bit-width.
-func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewOutputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	return descriptor.NewOutputRegister(name, bitwidth, padding)
 }
 
@@ -557,6 +571,8 @@ const (
 	OP_SUBMOD_P = bytecode.OP_SUBMOD_P
 	// OP_MULMOD_P multiplication modulo the field prime.
 	OP_MULMOD_P = bytecode.OP_MULMOD_P
+	// ROP_FAIL is the encoded fail opcode
+	ROP_FAIL = encoding.FAIL
 	// DIV_HINT division hint operation.
 	DIV_HINT = bytecode.DIV_HINT
 )

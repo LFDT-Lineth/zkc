@@ -1,0 +1,12 @@
+pub input data(addr:u8) -> (value:u80)
+pub output result(addr:u8) -> (value:u80)
+
+fn main() {
+    relay!(data[0])
+}
+
+#[global]
+fn relay(value:u80) -> ! {
+    result[0] = value
+    done
+}

@@ -38,6 +38,8 @@ type TestCase struct {
 	fastMode bool
 	// check constraints (which requires tracing)
 	constraints bool
+	// check preflight (requires at least one global fn)
+	preflight bool
 	// check marshalling
 	marshal bool
 	// sharding configuration
@@ -48,7 +50,14 @@ type TestCase struct {
 
 // NewTestCase constructs a new test case
 func NewTestCase(test string, vector TestVector, build codegen.Config, prog vm.Program[vm.Uint]) TestCase {
-	return TestCase{test: test, vector: vector, build: build, program: prog, padding: DEFAULT_PADDING}
+	return TestCase{
+		test:      test,
+		vector:    vector,
+		build:     build,
+		program:   prog,
+		padding:   DEFAULT_PADDING,
+		preflight: preflightEnabled(prog),
+	}
 }
 
 // Constraints indicates this is a tracinbg / constraint checking.
