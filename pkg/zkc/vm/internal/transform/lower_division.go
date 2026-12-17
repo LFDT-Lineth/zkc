@@ -131,7 +131,8 @@ func expandDivModConst[W Word[W]](q, r, x bytecode.RegisterId, c W, nX uint, reg
 	return []Bytecode[W]{
 		bytecode.NewIntrinsic(bytecode.DIV_HINT,
 			[]bytecode.RegisterVector{bytecode.NewRegisterVector(q), bytecode.NewRegisterVector(r)},
-			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), bytecode.NewConstantOperand(c)}),
+			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), bytecode.NewConstantOperand(c)},
+			util.None[uint16]()),
 		bytecode.MulConst(qy, []bytecode.RegisterId{q}, c, nX_bw),
 		// TODO: see https://github.com/LFDT-Lineth/zkc/issues/2420
 		// once this is fixed, we can have r := x - qy directly.
@@ -177,7 +178,8 @@ func expandDivMod[W Word[W]](q, r, w, x, y bytecode.RegisterId, nX, nY uint,
 			[]bytecode.RegisterVector{
 				bytecode.NewRegisterVector(q), bytecode.NewRegisterVector(r), bytecode.NewRegisterVector(w),
 			},
-			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), bytecode.NewRegisterOperand[W](y)}),
+			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), bytecode.NewRegisterOperand[W](y)},
+			util.None[uint16]()),
 		bytecode.MulConst(qy, []bytecode.RegisterId{q, y}, one, nX_bw),
 		bytecode.AddConst(qyr, []bytecode.RegisterId{qy, r}, zero, nX_bw),
 		bytecode.SubConst(z, []bytecode.RegisterId{x, qyr}, zero, nX_bw),

@@ -33,7 +33,13 @@ func DivMod[W word.Word[W]](p *bytecode.DivMod[W], env Environment[W]) []uint32 
 // Intrinsic encodes an intrinsic bytecode (e.g. DIV_HINT, which supplies the
 // prover with the quotient, remainder and witness for a division, or WIDE_SHL).
 func Intrinsic[W word.Word[W]](p *bytecode.Intrinsic[W], env Environment[W]) []uint32 {
-	return encodeIntrinsic(p.Op, p.Targets, p.Sources, env)
+	var codes = encodeIntrinsic(p.Op, p.Targets, p.Sources, env)
+	// The operand bitwidth (if any) follows the packed vectors.
+	if p.Bitwidth.HasValue() {
+		codes = append(codes, uint32(p.Bitwidth.Unwrap()))
+	}
+	//
+	return codes
 }
 
 // ============================================================================
@@ -195,6 +201,13 @@ func DecodeDivMod_C[W word.Word[W]](pc uint32, codes []uint32, pool []W,
 // +-----------------+-----------------+
 // | ... packed tgt/src reg vectors .. |
 // +-----------------------------------+
+//
+// An operation which has an operand bitwidth (i.e. WIDE_SHL / WIDE_SHR, see
+// bytecode.Intrinsic) appends it as a final word in either form:
+//
+// +-----------------------------------+
+// |             bitwidth              |
+// +-----------------------------------+
 // ============================================================================
 
 // encodeIntrinsic encodes a hint instruction, where op selects the operation
@@ -304,8 +317,11 @@ func encodeIntrinsic[W word.Word[W]](op Operation, targets []RegisterVector,
 
 // DecodeIntrinsicOperands decodes the operation selector along with the target and
 // source operands of a hint instruction.  Each vector is packed as a (base,
-// len) byte pair, hence the iterators range over twice the vector counts.
-func DecodeIntrinsicOperands(pc uint32, codes []uint32) (op Operation, targets, sources Operands, n uint32) {
+// len) byte pair, hence the iterators range over twice the vector counts.  The
+// operand bitwidth is zero for an operation which does not have one, whilst
+// the length n always covers the entire instruction.
+func DecodeIntrinsicOperands(pc uint32, codes []uint32,
+) (op Operation, targets, sources Operands, bitwidth uint, n uint32) {
 	var nsources = uint((codes[pc] >> 16) & 0xff)
 	//
 	op = Operation((codes[pc] >> 24) & 0xff)
@@ -322,6 +338,11 @@ func DecodeIntrinsicOperands(pc uint32, codes []uint32) (op Operation, targets, 
 		targets = NewOperands(0, 2*ntargets, codes[pc+1:])
 		sources = NewOperands(2*ntargets, 2*nsources, codes[pc+1:])
 		n = 1 + NumCodesPackedSmall(2*(ntargets+nsources))
+	}
+	// The operand bitwidth (if any) follows the packed vectors.
+	if op == bytecode.WIDE_SHL || op == bytecode.WIDE_SHR {
+		bitwidth = uint(codes[pc+n])
+		n++
 	}
 	//
 	return

@@ -195,9 +195,10 @@ func splitBytecode[W Word[W]](limbsMap split.LimbsMap[W], mods []descriptor.Modu
 			// operands stay a single (unsplit) value, like arithmetic
 			// immediates (see split.Operand).
 			return []Bytecode[W]{&bytecode.Intrinsic[W]{
-				Op:      c.Op,
-				Targets: splitRegisterVectors(limbsMap, c.Targets),
-				Sources: splitOperandVectors(limbsMap, c.Sources),
+				Op:       c.Op,
+				Targets:  splitRegisterVectors(limbsMap, c.Targets),
+				Sources:  splitOperandVectors(limbsMap, c.Sources),
+				Bitwidth: c.Bitwidth,
 			}}
 		case *bytecode.Jmp[W]:
 			return []Bytecode[W]{c}

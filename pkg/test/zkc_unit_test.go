@@ -1060,6 +1060,27 @@ func Test_ZkcUnit_Shift_14(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/shift_14", DEFAULT_UNIT_CONFIG)
 }
 
+// shr into a target narrower than the value being shifted (with and without overflow)
+func Test_ZkcUnit_Shift_15(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/shift_15", DEFAULT_UNIT_CONFIG)
+}
+
+// shl into a target narrower than the value being shifted (with overflow)
+func Test_ZkcUnit_Shift_16(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/shift_16", DEFAULT_UNIT_CONFIG)
+}
+
+// shl into a target wider than the value being shifted
+func Test_ZkcUnit_Shift_17(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/shift_17", DEFAULT_UNIT_CONFIG)
+}
+
+// shl whose width exceeds that of every operand (with overflow)
+func Test_ZkcUnit_Shift_18(t *testing.T) {
+	// #2242 "calls to functions with multiple returns can hide overflows".
+	checkZkcUnit(t, "zkc/unit/shift_18", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
 // ===================================================================
 // [#Native] Tests
 // ===================================================================

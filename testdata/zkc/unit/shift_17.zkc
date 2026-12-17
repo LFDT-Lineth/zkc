@@ -1,0 +1,16 @@
+pub input in(address:u12) -> (in:u128)
+
+// prove that (x << n) as u128 == r.  Here, the target of the shift is wider
+// than the value being shifted and, hence, any bits shifted beyond the width
+// of the value are discarded.
+fn main() {
+    var x:u64 = in[0] as u64
+    var n:u8 = in[1] as u8
+    var r_exp:u128 = in[2]
+
+    var r:u128 = (x << n) as u128
+
+    if (r != r_exp) {
+        fail
+    }
+}

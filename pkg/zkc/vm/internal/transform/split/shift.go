@@ -14,6 +14,7 @@
 package split
 
 import (
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
@@ -24,17 +25,22 @@ import (
 // (see Bitwise) — a shift moves bits across limb boundaries and so cannot be
 // decomposed into independent per-limb shifts.  Instead the (possibly
 // multi-limb) value, shift amount and result are handed to the corresponding
-// wide intrinsic, whose executor reconstructs each value via big.Int arithmetic
-// (see loadIntrinsicOperand / storeIntrinsicResult).  For example, splitting
+// wide intrinsic, along with the bitwidth of the instruction.  For example,
+// splitting
 //
-// > x = y << z            (all u16)
+// > x = y << z [u16]      (all u16)
 //
 // into u8 limbs (x=x1::x0, etc.) yields
 //
-// > x1;x0 = wide_shl(y1;y0, z1;z0)
+// > x1;x0 = wide_shl(y1;y0, z1;z0) [u16]
 //
 // where each operand is the limb vector of the original register (ordered
-// most-significant limb first, matching ApplyLimbsMap).
+// most-significant limb first, matching ApplyLimbsMap).  The bitwidth is needed
+// since it cannot be recovered from the limb vectors: the target can be
+// narrower or wider than the result of the shift (e.g. "(y >> z) as u8" or "(y
+// << z) as u32" above).  Thus, the intrinsic masks a left shift to the bitwidth
+// and, in either direction, fails when the result does not fit the target —
+// exactly as for the original instruction.
 func Shift[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Bitwise[W]) []Bytecode[W] {
 	var op bytecode.Operation
 	//
@@ -51,18 +57,29 @@ func Shift[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Bitwise[W]) []Byt
 		target = bytecode.NewRegisterVector(ApplyLimbsMap(mapping, insn.Target)...)
 		value  = bytecode.NewRegisterVector(ApplyLimbsMap(mapping, insn.Left)...)
 		amount = bytecode.NewRegisterVector(ApplyLimbsMap(mapping, insn.Right.AsRegister())...)
+		// The original instruction suffices only when no operand is split and,
+		// furthermore, its bitwidth fits within the (target) machine word.  The
+		// latter can fail even when the former holds, since the bitwidth of the
+		// instruction can exceed that of every operand (e.g. "((y as u256) <<
+		// z) as u64" for some y:u64).
+		unsplit = target.Len == 1 && value.Len == 1 && amount.Len == 1
+		narrow  = uint(insn.Bitwidth) <= mapping.BandWidth()
 	)
 	// Check whether splitting actually required
-	if target.Len == 1 && value.Len == 1 && amount.Len == 1 {
+	if unsplit && narrow {
 		// No, splitting not technically required
 		return []Bytecode[W]{bytecode.NewBitwise(insn.Op,
 			target.Base, value.Base, bytecode.NewRegisterOperand[W](amount.Base), insn.Bitwidth)}
 	}
 	//
 	return []Bytecode[W]{bytecode.NewIntrinsic[W](op,
+		// Target operands
 		[]bytecode.RegisterVector{target},
+		// Source operands
 		[]bytecode.Operand[W]{
 			bytecode.NewRegisterVectorOperand[W](value),
 			bytecode.NewRegisterVectorOperand[W](amount),
-		})}
+		},
+		// Operand width
+		util.Some(insn.Bitwidth))}
 }

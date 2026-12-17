@@ -549,7 +549,7 @@ func substituteOperands[W Word[W]](insn Bytecode[W], defs, uses []bytecode.Regis
 			Divisor:   substituteOperandVector(insn.Divisor, uses)}
 	case *bytecode.Intrinsic[W]:
 		return bytecode.NewIntrinsic[W](insn.Op, substituteRegisterVectors(insn.Targets, defs),
-			substituteOperandVectors(insn.Sources, uses))
+			substituteOperandVectors(insn.Sources, uses), insn.Bitwidth)
 	case *bytecode.CheckCast[W]:
 		return bytecode.NewCheckCast[W](substituteId(insn.Target, uses), insn.Bitwidth)
 	case *bytecode.Skip[W]:

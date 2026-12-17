@@ -177,12 +177,16 @@ func (g *generator[W]) emitDivHint(c *code, fn *descFunction[W], x *bytecode.Int
 }
 
 // emitWideShift emits an allocation-free shift over stack-backed uint64 word
-// arrays.  A non-zero upper shift-count word, or a count at least as wide as
-// the target, shifts every bit out of the target and, hence, leaves the
-// zero-initialised result unchanged.  The exception is a right shift whose
-// source is wider than its target: the reference clamps the count to the target
-// width (see interpreter.shiftAmount), which leaves the source bits above that
-// width in the result.
+// arrays, mirroring the interpreter (see executeWideShlHint and
+// executeWideShrHint).  That is, a left shift is masked to the operand
+// bitwidth, and either shift fails when its result does not fit within the
+// target.  The width of the result is known statically: that of a left shift
+// is the operand bitwidth, whilst a right shift cannot exceed the value being
+// shifted.  Hence, only the words of the result are computed, and an overflow
+// check is emitted only when the result can exceed the target.  A non-zero
+// upper shift-count word shifts out every bit and, hence, leaves the
+// zero-initialised result unchanged (as does any count the helpers find to be
+// out of range).
 func (g *generator[W]) emitWideShift(c *code, fn *descFunction[W], x *bytecode.Intrinsic[W]) error {
 	value, valueWidth, err := g.packOperandWords(fn, x.Sources[0])
 	if err != nil {
@@ -194,41 +198,69 @@ func (g *generator[W]) emitWideShift(c *code, fn *descFunction[W], x *bytecode.I
 		return err
 	}
 
-	width, err := g.vectorWidth(fn, x.Targets[0])
+	targetWidth, err := g.vectorWidth(fn, x.Targets[0])
 	if err != nil {
 		return err
 	}
 
-	helper := helperWideShl
-	if x.Op == bytecode.WIDE_SHR {
-		helper = helperWideShr
+	var (
+		helper      = helperWideShr
+		resultWidth = valueWidth
+	)
+
+	if x.Op == bytecode.WIDE_SHL {
+		helper, resultWidth = helperWideShl, uint(x.Bitwidth.Unwrap())
+		// Words of the value above the operand bitwidth are shifted out of
+		// the result.
+		value = value[:min(uint(len(value)), (resultWidth+63)/64)]
 	}
 	//
 	g.useHelper(helper)
 
-	condition := fmt.Sprintf("n < %d", width)
-	if len(amount) > 1 {
-		condition = fmt.Sprintf("(%s) == 0 && %s",
-			strings.Join(amount[1:], " | "), condition)
+	var (
+		resultWords = (resultWidth + 63) / 64
+		dstWords    = max(resultWords, (targetWidth+63)/64)
+		// Bits of the result beyond the target, which must all be zero.
+		overflow []string
+	)
+
+	if resultWidth > targetWidth {
+		word, shift := targetWidth/64, targetWidth%64
+
+		if shift != 0 {
+			overflow = append(overflow, fmt.Sprintf("dst[%d]>>%d", word, shift))
+			word++
+		}
+
+		for ; word < resultWords; word++ {
+			overflow = append(overflow, fmt.Sprintf("dst[%d]", word))
+		}
 	}
-	// Determine whether a clamped count can leave source bits in the result.
-	clamped := x.Op == bytecode.WIDE_SHR && valueWidth > width
 
 	var inner error
 
 	c.block(func() {
 		c.linef("src := [...]uint64{%s}", strings.Join(value, ", "))
-		c.linef("var dst [%d]uint64", (width+63)/64)
+		c.linef("var dst [%d]uint64", dstWords)
 		c.linef("n := %s", amount[0])
 		//
-		if clamped {
-			c.linef("if !(%s) {", condition)
-			c.linef("n = %d", width)
+		shift := fmt.Sprintf("%s(dst[:%d], src[:], n)", helper, resultWords)
+		//
+		if len(amount) > 1 {
+			c.linef("if (%s) == 0 {", strings.Join(amount[1:], " | "))
+			c.line(shift)
 			c.line("}")
-			c.linef("%s(dst[:], src[:], n)", helper)
 		} else {
-			c.linef("if %s {", condition)
-			c.linef("%s(dst[:], src[:], n)", helper)
+			c.line(shift)
+		}
+		// Mask a left shift to the operand bitwidth
+		if last := resultWords - 1; x.Op == bytecode.WIDE_SHL && resultWidth%64 != 0 {
+			c.linef("dst[%d] = %s", last, maskExpr(fmt.Sprintf("dst[%d]", last), resultWidth%64))
+		}
+		//
+		if len(overflow) > 0 {
+			c.linef("if %s != 0 {", strings.Join(overflow, " | "))
+			c.linef("fail(%q)", widthFailMsg(targetWidth))
 			c.line("}")
 		}
 		//
