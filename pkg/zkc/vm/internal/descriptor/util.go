@@ -147,8 +147,8 @@ func CalculateCSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, bit
 	// because negative values do not need to encode zero and, hence, can
 	// account for one additional value.
 	rhs.Sub(&rhs, big.NewInt(1))
-	// The operation width stands in for the constant when the constant is
-	// narrower
+	// Calculate bitwidth, including an additional bit for the sign. The
+	// operation width stands in for the constant when the constant is narrower
 	return util.Some(1 + max(uint(bitwidth), uint(max(lhs.BitLen(), rhs.BitLen()))))
 }
 
