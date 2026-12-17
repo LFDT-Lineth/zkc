@@ -14,9 +14,11 @@ package schema
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/LFDT-Lineth/zkc/pkg/schema/module"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/iter"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 )
@@ -231,6 +233,28 @@ func (p *Table[F]) AddConstraints(constraints ...Constraint[F]) {
 func (p *Table[F]) AddRegisters(registers ...register.Register[F]) {
 	// Add registers
 	p.registers = append(p.registers, registers...)
+}
+
+// AddConstant returns the id of a matching constant register (if one
+// is already declared), or creates a new one (otherwise).
+func (p *Table[F]) AddConstant(constant F) register.Id {
+	var (
+		// Search for matching constant register
+		id = array.FindMatching(p.registers, func(r register.Register[F]) bool {
+			return r.IsConstant() && r.Constant().Equals(constant)
+		})
+	)
+	// Create new register if none exists.
+	if id == math.MaxUint {
+		// Determine bitwidth for constant
+		var bitwidth = uint(constant.BigInt().BitLen())
+		// Determine id of new register
+		id = uint(len(p.registers))
+		// Add new register
+		p.AddRegisters(register.NewConstant(constant.String(), bitwidth, constant))
+	}
+	//
+	return register.NewId(id)
 }
 
 // SetStaticContents sets the contents of this static reference table.  It

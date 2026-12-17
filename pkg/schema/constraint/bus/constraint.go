@@ -50,7 +50,7 @@ func (p *Constraint[F]) Validate(sc schema.Schema[F]) {
 		for _, port := range side {
 			if port.HasSelector() {
 				sel := sc.Module(port.Module).Register(port.Selector.Unwrap())
-				util.Assert(sel.Width() == 1, "bus %q has a non-binary selector", p.Handle)
+				util.Assert(sel.Width() == 1, "bus %q has a non-binary selector (%s)", p.Handle, sel.Name())
 			}
 		}
 	}

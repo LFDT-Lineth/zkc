@@ -60,12 +60,6 @@ func initOneLineFunction[W Word[W], F Element[F]](f vm.Function[W]) (module *tra
 // Native Functions
 // ============================================================================
 
-// NativeInterfaceWidth returns the number of interface registers of a native
-// function, i.e. its input and output registers.
-func NativeInterfaceWidth[W Word[W]](f vm.Function[W]) uint {
-	return f.NumInputs() + f.NumOutputs()
-}
-
 // initNativeFunction initialises a trace module for a native function.  The
 // format of a trace row for a native function is:
 //
@@ -75,7 +69,7 @@ func NativeInterfaceWidth[W Word[W]](f vm.Function[W]) uint {
 //
 // There is exactly one row per call, and no control lines (e.g. $ret / $pc).
 func initNativeFunction[W Word[W], F Element[F]](f vm.Function[W]) *trace.ModuleBuilder[F] {
-	var regs = array.Map(f.Registers()[:NativeInterfaceWidth(f)], toTraceRegister)
+	var regs = array.Map(f.InputOutputs(), toTraceRegister)
 	//
 	return trace.InitModuleBuilder[F](trace.NewModuleDescriptor(f.Name(), regs))
 }

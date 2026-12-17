@@ -15,9 +15,12 @@ package constraints
 import (
 	"fmt"
 	"math/big"
+	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/ir/mir"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/lookup"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint/vanishing"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
@@ -25,6 +28,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/hash"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	util_math "github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/util/source/sexp"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/constraints/mirc"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
@@ -44,6 +48,14 @@ var (
 	rangeHiId    = register.NewId(2)
 )
 
+// rangeTable locates the static range-check table for a given register width:
+// the id of the module enumerating every value 0 .. 2^n-1, together with the id
+// of its "value" column (the lookup recipient).
+type rangeTable struct {
+	module schema.ModuleId
+	value  register.Id
+}
+
 // rangeModule is the recursive range module "$range_uN" proving that values fit
 // within a width N which is too wide for a static range table.  Each row holds
 // a value along with its low and high halves, and is constrained such that
@@ -59,11 +71,21 @@ type rangeModule[F field.Element[F]] struct {
 	decomposition *rangeDecomposition[F]
 }
 
-// rangeModules manages the recursive range modules of a schema.  A module is
-// constructed the first time a column of its width is range-proved, hence only
-// those which are actually looked up exist.  They are identified consecutively
-// (in order of construction), following on from the modules of the program.
-type rangeModules[F field.Element[F]] struct {
+// rangeChecks manages the static tables and auxiliary modules required for
+// implementing range checks across various word sizes.  The maximum static
+// width determines the maximum register width for which a given range check can
+// be implemented using a lookup into a static table.  For larger range checks,
+// auxiliary functions are added which decompose the given width into smaller
+// widths until the point where a static table can be used.
+type rangeChecks[F field.Element[F]] struct {
+	// maxStaticWidth determines the maximum register width for which a static table
+	// can be use to range-check it. Wider registers require recursive range
+	// modules (see rangeModule).
+	maxStaticWidth uint
+	// rangeTables indexes the static range-check tables by width, so each
+	// register can be range-proved by a lookup into the matching $range_un
+	// table.
+	rangeTables map[uint]rangeTable
 	// splits determines how each width is destructured into two halves.
 	splits map[uint]vm.RangeSplit
 	// base is the identifier of the first recursive range module.
@@ -74,16 +96,27 @@ type rangeModules[F field.Element[F]] struct {
 	widths map[uint]*rangeModule[F]
 }
 
-func newRangeModules[W vm.Word[W], F field.Element[F]](program vm.Program[W]) *rangeModules[F] {
-	return &rangeModules[F]{
-		splits: vm.RangeSplits(program),
-		base:   uint(len(program.Modules())),
-		widths: make(map[uint]*rangeModule[F]),
+func newRangeChecks[W vm.Word[W], F field.Element[F]](program vm.Program[W]) *rangeChecks[F] {
+	var (
+		// Calculate maximum register width which can be range-checked using just a
+		// static reference table.
+		maxStaticWidth = util_math.FloorLog2(program.MaxStaticHeight())
+		// Index the static range-check tables by width, so each register can be
+		// range-proved by a lookup into the matching $range_un table.
+		rangeTables = indexRangeTables[W, F](program, maxStaticWidth)
+	)
+	//
+	return &rangeChecks[F]{
+		maxStaticWidth: maxStaticWidth,
+		rangeTables:    rangeTables,
+		splits:         vm.RangeSplits(program),
+		base:           uint(len(program.Modules())),
+		widths:         make(map[uint]*rangeModule[F]),
 	}
 }
 
 // Tables returns the recursive range modules in order of their identifiers.
-func (p *rangeModules[F]) Tables() []mir.Module[F] {
+func (p *rangeChecks[F]) Tables() []mir.Module[F] {
 	var tables = make([]mir.Module[F], len(p.modules))
 	//
 	for i, m := range p.modules {
@@ -95,31 +128,29 @@ func (p *rangeModules[F]) Tables() []mir.Module[F] {
 
 // rangeModule returns the recursive range module for a given width,
 // constructing it (and, as necessary, those of its halves) on first use.
-func (p *constraintTranslator[W, F]) rangeModule(width uint) *rangeModule[F] {
-	var ranges = p.rangeModules
-	//
-	if m, ok := ranges.widths[width]; ok {
+func (p *rangeChecks[F]) rangeModule(width uint) *rangeModule[F] {
+	if m, ok := p.widths[width]; ok {
 		return m
 	}
 	//
-	split, ok := ranges.splits[width]
+	split, ok := p.splits[width]
 	// Sanity check this width was anticipated by AddRangeChecks.
 	util.Assert(ok, "missing range decomposition for width %d", width)
 	//
 	var (
 		table   *schema.Table[F]
 		padding F
-		id      = ranges.base + uint(len(ranges.modules))
+		id      = p.base + uint(len(p.modules))
 		value   = mirc.Variable[F](rangeValueId, width, 0)
 		lo      = mirc.Variable[F](rangeLoId, split.Lo, 0)
 		hi      = mirc.Variable[F](rangeHiId, split.Hi, 0)
 		shift   = mirc.BigNumber[F](new(big.Int).Lsh(big.NewInt(1), split.Lo))
 		// Computes the rows of this module from the columns looked up in it.
 		decomposition = &rangeDecomposition[F]{
+			module:  id,
 			loWidth: split.Lo,
 			hiWidth: split.Hi,
-			targets: []register.Ref{
-				register.NewRef(id, rangeValueId), register.NewRef(id, rangeLoId), register.NewRef(id, rangeHiId)},
+			targets: []register.Id{rangeValueId, rangeLoId, rangeHiId},
 		}
 		module = &rangeModule[F]{id, nil, decomposition}
 	)
@@ -138,13 +169,63 @@ func (p *constraintTranslator[W, F]) rangeModule(width uint) *rangeModule[F] {
 	module.table = table
 	// Record this module before range-proving its halves, as that may
 	// construct further modules.
-	ranges.modules = append(ranges.modules, module)
-	ranges.widths[width] = module
+	p.modules = append(p.modules, module)
+	p.widths[width] = module
 	// Range-prove the halves.
 	p.addRangeProof(table, id, rangeLoId, split.Lo)
 	p.addRangeProof(table, id, rangeHiId, split.Hi)
 	//
 	return module
+}
+
+// addRangeProof asserts that a given register of a given module fits within a
+// given bit width on every row.  Three cases arise:
+//
+//   - width <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK: a vanishing constraint.
+//   - width <= maxStaticWidth: a lookup into the static $range_un table.
+//   - width > maxStaticWidth: a lookup into the recursive $range_un module.
+//
+// In both lookups, the source is unfiltered: it ranges over every row, since
+// each row holds a value which must be in range.
+func (p *rangeChecks[F]) addRangeProof(mod *schema.Table[F], ctx schema.ModuleId,
+	regId register.Id, width uint) {
+	//
+	var handle = fmt.Sprintf("range_u%d_%d", width, regId.Unwrap())
+	//
+	if width <= vm.MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK {
+		r := mirc.Variable[F](regId, width, 0)
+		mod.AddConstraints(vanishing.NewConstraint(handle, ctx, util.None[int](),
+			smallRangeCheck(r, width).AsLogical()))
+		//
+		return
+	}
+	//
+	p.addRangeLookup(mod, handle, constraint.UnfilteredVector(ctx, regId), width)
+}
+
+// addRangeLookup emits a lookup asserting that the (single) register of a given
+// source vector fits within a given bit width.
+func (p *rangeChecks[F]) addRangeLookup(mod *schema.Table[F], handle string,
+	source mir.LookupVector, width uint) {
+	//
+	var target mir.LookupVector
+	//
+	if width <= p.maxStaticWidth {
+		table, ok := p.rangeTables[width]
+		// a width <= maxStaticWidth must always have a static table.
+		util.Assert(ok, "missing static range table for width %d", width)
+		//
+		target = constraint.UnfilteredVector(table.module, table.value)
+	} else {
+		module := p.rangeModule(width)
+		// Note: this is feeding the target module during trace expansion.
+		module.decomposition.AddSource(register.NewRef(source.Module, source.Registers[0]), source.Selector)
+		//
+		target = constraint.UnfilteredVector(module.id, rangeValueId)
+	}
+	//
+	mod.AddConstraints(lookup.NewConstraint[F](handle,
+		[]mir.LookupVector{target}, []mir.LookupVector{source}))
 }
 
 // ============================================================================
@@ -168,17 +249,18 @@ type rangeSource struct {
 // rejected.
 //
 // Zero is always included, whether or not a source column holds it.  This is
-// because a recursive range module is padded after it is filled, and the
-// halves of its padding rows (which are zero) are looked up in the range
-// modules of the halves.  Those modules may have been filled already by then
-// and, hence, must hold zero regardless.
+// because a recursive range module is padded when it is filled, and the halves
+// of its padding rows (which are zero) are looked up in the range modules of
+// the halves.  Hence, those modules must hold zero regardless.
 type rangeDecomposition[F field.Element[F]] struct {
+	// target module
+	module uint
 	// Widths of the low and high halves.
 	loWidth, hiWidth uint
 	// Source columns being decomposed.
 	sources []rangeSource
 	// Target registers, being the value followed by its low and high halves.
-	targets []register.Ref
+	targets []register.Id
 }
 
 // AddSource adds a column whose values must be present in the range module.
@@ -186,8 +268,13 @@ func (p *rangeDecomposition[F]) AddSource(column register.Ref, selector util.Opt
 	p.sources = append(p.sources, rangeSource{column, selector})
 }
 
+// Context implementation for schema.Assignment interface
+func (p *rangeDecomposition[F]) Context() schema.ModuleId {
+	return p.module
+}
+
 // Compute implementation for the schema.Assignment interface.
-func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) ([]array.Array[F], error) {
+func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) ([]array.Array[F], bool, error) {
 	var (
 		rows = newRangeRows[F](p.loWidth, p.hiWidth)
 		zero F
@@ -212,8 +299,8 @@ func (p *rangeDecomposition[F]) Compute(tr trace.Shard[F], _ schema.Schema[F]) (
 			}
 		}
 	}
-	//
-	return rows.build(), nil
+	// Build column data and request padding
+	return rows.build(), true, nil
 }
 
 // Bounds implementation for the schema.Assignment interface.
@@ -242,7 +329,7 @@ func (p *rangeDecomposition[F]) RegistersRead() []register.Ref {
 }
 
 // RegistersWritten implementation for the schema.Assignment interface.
-func (p *rangeDecomposition[F]) RegistersWritten() []register.Ref {
+func (p *rangeDecomposition[F]) RegistersWritten() []register.Id {
 	return p.targets
 }
 
@@ -258,7 +345,7 @@ func (p *rangeDecomposition[F]) Lisp(sc schema.Schema[F]) sexp.SExp {
 	)
 	//
 	for _, ref := range p.targets {
-		targets.Append(name(ref))
+		targets.Append(name(register.NewRef(p.module, ref)))
 	}
 	//
 	for _, src := range p.sources {
@@ -354,4 +441,31 @@ func splitValue[F field.Element[F]](value F, loWidth uint) (lo, hi F) {
 	mask.Sub(mask, big.NewInt(1))
 	//
 	return field.BigInt[F](*new(big.Int).And(v, mask)), field.BigInt[F](*new(big.Int).Rsh(v, loWidth))
+}
+
+// indexRangeTables indexes, by register width, the static range-check tables
+// present in the machine.
+func indexRangeTables[W vm.Word[W], F field.Element[F]](program vm.Program[W], maxStaticWidth uint,
+) map[uint]rangeTable {
+	//
+	var tables = make(map[uint]rangeTable)
+	//
+	for id, m := range program.Modules() {
+		// Only the fully-enumerated static tables serve as direct lookup targets;
+		mem, ok := m.(*vm.Memory[W])
+		if !ok || !mem.IsStatic() || !strings.HasPrefix(m.Name(), vm.RANGE_MODULE_PREFIX) {
+			continue
+		}
+		// The "value" column holds the enumerated values and is the lookup target.
+		valId := m.HasRegister(vm.RANGE_VALUE_NAME)
+		if valId.IsEmpty() {
+			continue
+		}
+		// The value column is a word (non-native) register, so it has a bitwidth.
+		if w := m.Register(valId.Unwrap()).Bitwidth().Unwrap(); w <= maxStaticWidth {
+			tables[w] = rangeTable{schema.ModuleId(id), register.NewId(uint(valId.Unwrap()))}
+		}
+	}
+	//
+	return tables
 }

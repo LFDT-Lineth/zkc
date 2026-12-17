@@ -85,6 +85,11 @@ func (p *moduleBase[W]) HasRegister(name string) util.Option[RegisterId] {
 	return util.None[RegisterId]()
 }
 
+// InputOutputs returns the set of input/output registers for this function.
+func (p *moduleBase[W]) InputOutputs() []Register[W] {
+	return p.registers[:p.NumInputOutputs()]
+}
+
 // Inputs returns the set of input registers for this function.
 func (p *moduleBase[W]) Inputs() []Register[W] {
 	return p.registers[:p.numInputs]
@@ -98,6 +103,11 @@ func (p *moduleBase[W]) NumInputs() uint {
 // NumOutputs returns the number of output registers for this function.
 func (p *moduleBase[W]) NumOutputs() uint {
 	return p.numOutputs
+}
+
+// NumInputOutputs returns the number of input and output registers for this function.
+func (p *moduleBase[W]) NumInputOutputs() uint {
+	return p.numInputs + p.numOutputs
 }
 
 // Name returns the name of this function.

@@ -13,9 +13,11 @@
 package bytecode
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
@@ -32,13 +34,19 @@ import (
 //     by subsequent arithmetic checks.  A zero divisor aborts execution with a
 //     division-by-zero error.
 //   - WIDE_SHL, which reads exactly two arguments (value, shift amount) and
-//     writes exactly one return (result), computing result = value << shift
-//     truncated to the total bitwidth of the target vector.  This mirrors the
-//     Bitwise SHL instruction but operates over vectored (multi-limb) operands.
+//     writes exactly one return (result), computing result = (value << shift)
+//     masked to the operand bitwidth (i.e. that of the original instruction,
+//     which need not be that of either vector).  Execution aborts with a bit
+//     overflow if the result does not fit within the target vector.  This
+//     mirrors the Bitwise SHL instruction but operates over vectored
+//     (multi-limb) operands.
 //   - WIDE_SHR, which reads exactly two arguments (value, shift amount) and
-//     writes exactly one return (result), computing result = value >> shift
-//     truncated to the total bitwidth of the target vector.  This mirrors the
-//     Bitwise SHR instruction but operates over vectored (multi-limb) operands.
+//     writes exactly one return (result), computing result = value >> shift.
+//     Execution aborts with a bit overflow if the result does not fit within
+//     the target vector.  The value is known to fit within the operand
+//     bitwidth (a narrowed operand is checked beforehand) and, hence, so does
+//     the result.  This mirrors the Bitwise SHR instruction but operates over
+//     vectored (multi-limb) operands.
 //   - WIDE_DIVMOD, which reads exactly two arguments (dividend, divisor) and
 //     writes exactly two returns (quotient, remainder), computing quotient =
 //     dividend / divisor and remainder = dividend % divisor.  This mirrors the
@@ -52,13 +60,29 @@ type Intrinsic[W word.Word[W]] struct {
 	// Sources are the arguments read by this intrinsic, each either a register
 	// vector or a (possibly multi-limb) constant.
 	Sources []Operand[W]
+	// Bitwidth of the original instruction's operands, which is required for
+	// WIDE_SHL / WIDE_SHR and otherwise absent.  This cannot be recovered from
+	// the vectors themselves, since an operand which is cast occupies a
+	// register of a different width (see Bitwise).
+	Bitwidth util.Option[uint16]
 }
 
 // NewIntrinsic constructs an intrinsic instruction performing the given operation
 // op (e.g. DIV_HINT) which reads the given source (argument) operands and
 // writes the given target (return) register vectors.
-func NewIntrinsic[W word.Word[W]](op Operation, targets []RegisterVector, sources []Operand[W]) *Intrinsic[W] {
-	return &Intrinsic[W]{Op: op, Targets: targets, Sources: sources}
+func NewIntrinsic[W word.Word[W]](op Operation, targets []RegisterVector, sources []Operand[W],
+	bitwidth util.Option[uint16]) *Intrinsic[W] {
+	// Check precondition
+	switch op {
+	case DIV_HINT, WIDE_DIVMOD:
+		util.Assert(bitwidth.IsEmpty(), "intrinsic does not support operand bitwidth")
+	case WIDE_SHL, WIDE_SHR:
+		util.Assert(bitwidth.HasValue(), "intrinsic requires operand bitwidth")
+	default:
+		panic("unknown intrinsic operation")
+	}
+	//
+	return &Intrinsic[W]{Op: op, Targets: targets, Sources: sources, Bitwidth: bitwidth}
 }
 
 // Uses implementation for Bytecode interface.
@@ -98,6 +122,19 @@ func (p *Intrinsic[W]) Validate(env Environment[W]) ([]error, bool) {
 		if s.IsConstant() && len(s.AsConstants()) != 1 {
 			errs = append(errs, fmt.Errorf("%d constant operand(s) found, expected 1", len(s.AsConstants())))
 		}
+	}
+	// Bitwidth validation
+	switch p.Op {
+	case DIV_HINT, WIDE_DIVMOD:
+		if p.Bitwidth.HasValue() {
+			extras = append(extras, fmt.Errorf("unexpected bitwidth (found %d)", p.Bitwidth.Unwrap()))
+		}
+	case WIDE_SHL, WIDE_SHR:
+		if p.Bitwidth.IsEmpty() {
+			extras = append(extras, errors.New("expected bitwidth"))
+		}
+	default:
+		// Ignore, caught below
 	}
 	// Operation-specific validation
 	switch p.Op {
@@ -155,6 +192,10 @@ func (p *Intrinsic[W]) String(env Environment[W]) string {
 		}
 		//
 		sources.WriteString(s.String(env))
+	}
+	//
+	if p.Bitwidth.HasValue() {
+		return fmt.Sprintf("%s = hint:%s(%s) [u%d]", targets, name, sources.String(), p.Bitwidth.Unwrap())
 	}
 	//
 	return fmt.Sprintf("%s = hint:%s(%s)", targets, name, sources.String())

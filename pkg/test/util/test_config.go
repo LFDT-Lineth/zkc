@@ -244,8 +244,8 @@ func applyGoGen(t *testing.T, prog vm.Program[vm.Uint], config TestConfig, tests
 		var (
 			// Construct suitable gogen config
 			gogenConfig = vm.DEFAULT_GOGEN_CONFIG
-			// Construct gogen execution program
-			pG = vm.TransformForGoGenExecution(prog, vm.DEFAULT_TRANSFORMS)
+			// Construct fast-mode execution program
+			pG = vm.TransformForExecution[vm.Uint, vm.Uint128](prog, vm.DEFAULT_TRANSFORMS)
 		)
 		// Tweak gogen config to match (if applicable)
 		if sharding := config.sharding; sharding.HasValue() {

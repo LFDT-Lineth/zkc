@@ -36,6 +36,11 @@ the bundle:
   right-hand side and the constraint is rebalanced:
   `x + c = y + 2^N * b` (where `N` is the bit-width of `x`).
 
+- **`MulAdd`** — an equality `lhs = rhs` where the left-hand side is the
+  target registers on the current row (each shifted by the widths of those
+  below it), and the right-hand side is the sum of products.  Register
+  splitting guarantees neither side can reach the field modulus.
+
 - **`SkipIf` / `Skip`** — these do not emit a constraint themselves, but they
   build a _branch table_ that records the path condition under which each
   subsequent micro-instruction executes.  Every constraint generated from a

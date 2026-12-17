@@ -37,6 +37,10 @@ const (
 	PC_NAME = "$pc"
 	// RET_NAME gives the name used for the return line in traces.
 	RET_NAME = "$ret"
+	// SEND_NAME gives the name used for the send line in mailbox traces.
+	SEND_NAME = "$send"
+	// RECV_NAME gives the name used for the receive line in mailbox traces.
+	RECV_NAME = "$recv"
 	// IS_PC_PREFIX gives the prefix used for the one-hot program counter
 	// selector lines in traces.  A selector for PC value v is named
 	// "$is_pc_<v>".

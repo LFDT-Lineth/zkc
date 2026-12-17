@@ -1,0 +1,33 @@
+input data(addr:u16) -> (b:u8)
+output result(addr:u16) -> (w:u16)
+
+fn main() {
+    // initial value for chain
+    var initial:u16 = data[0]::data[1]
+    // length of chain
+    var n:u16 = data[2] as u16
+    //
+    dispatch!(3, n + 3, initial)
+}
+
+#[global]
+fn dispatch(i:u16, n:u16, val:u16) -> ! {
+    if i == n {
+        result[0] = val
+        done
+    } else if data[i] == 0 {
+        left!(i, n, val)
+    } else {
+        right!(i, n, val)
+    }
+}
+
+#[global]
+fn left(i:u16, n:u16, val:u16) -> ! {
+    dispatch!(i + 1, n, val + val)
+}
+
+#[global]
+fn right(i:u16, n:u16, val:u16) -> ! {
+    dispatch!(i + 1, n, val * val)
+}

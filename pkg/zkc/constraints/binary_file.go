@@ -79,8 +79,6 @@ type BinaryFile[F field.Element[F], W vm.Word[W]] struct {
 	cachedExecutionProgram util.Option[vm.Program[vm.Uint128]]
 	// cache tracing program
 	cachedTracingProgram util.Option[vm.Program[W]]
-	// cache (fast mode) gogen execution program
-	cachedGoGenProgram util.Option[vm.Program[vm.Uint]]
 	// cached mir constraints
 	cachedMirConstraints util.Option[mir.Schema[F]]
 	// cached air constraints
@@ -113,7 +111,6 @@ func NewBinaryFile[F field.Element[F], W vm.Word[W]](program vm.Program[vm.Uint]
 		transformConfig:        vm.DEFAULT_TRANSFORMS,
 		cachedExecutionProgram: util.None[vm.Program[vm.Uint128]](),
 		cachedTracingProgram:   util.None[vm.Program[W]](),
-		cachedGoGenProgram:     util.None[vm.Program[vm.Uint]](),
 		cachedMirConstraints:   util.None[mir.Schema[F]](),
 		cachedAirConstraints:   util.None[air.Schema[F]](),
 	}
@@ -143,28 +140,6 @@ func (p *BinaryFile[F, W]) Header() Header {
 // suitable form for most use cases.
 func (p *BinaryFile[F, W]) RawProgram() vm.Program[vm.Uint] {
 	return p.program
-}
-
-// GoGenProgram returns a gogen-compatible version of the program encoded in
-// this file, suitable for fast-mode execution.  This corresponds to the raw
-// program after lowering and register splitting as appropriate for fast-mode
-// execution.  This will be constructed by compiling it from the raw program
-// upon first call, and subsequently cached.
-func (p *BinaryFile[F, W]) GoGenProgram() vm.Program[vm.Uint] {
-	// Check cache
-	if !p.cachedGoGenProgram.HasValue() {
-		var (
-			stats = util.NewPerfStats()
-			// Construct gogen execution program
-			program = vm.TransformForGoGenExecution(p.program, p.transformConfig)
-		)
-		// Cache lowered program
-		p.cachedGoGenProgram = util.Some(program)
-		// Log stats
-		stats.Log("Compiling gogen program")
-	}
-	//
-	return p.cachedGoGenProgram.Unwrap()
 }
 
 // TracingProgram returns the program used for tracing.  This corresponds to the
@@ -264,7 +239,6 @@ func (p *BinaryFile[F, W]) AirConstraints() air.Schema[F] {
 func (p *BinaryFile[F, W]) clearCachedArtifacts() {
 	p.cachedExecutionProgram = util.None[vm.Program[vm.Uint128]]()
 	p.cachedTracingProgram = util.None[vm.Program[W]]()
-	p.cachedGoGenProgram = util.None[vm.Program[vm.Uint]]()
 	p.cachedMirConstraints = util.None[mir.Schema[F]]()
 	p.cachedAirConstraints = util.None[air.Schema[F]]()
 }
@@ -298,13 +272,11 @@ func (p *BinaryFile[F, W]) Execute(input map[string]bit.Array, config vm.Executi
 	// TODO: currently, for gogen execution it compiles (and deletes) the gogen
 	// binary every time, which is not optimal.  See #2331
 	if gogen := config.GoGen(); gogen.HasValue() && checkpointing.HasValue() {
-		// TODO: drop gogen program and use execution program directly.  See
-		// #2332
 		// Fast-mode execution via gogen
-		output, _, errs = vm.BootAndCheckpointWithGogen(p.GoGenProgram(), input, checkpointing.Unwrap(), gogen.Unwrap())
+		output, _, errs = vm.BootAndCheckpointWithGogen(p.ExecutionProgram(), input, checkpointing.Unwrap(), gogen.Unwrap())
 	} else if gogen.HasValue() {
 		// Fast-mode execution via gogen
-		output, _, errs = vm.BootAndExecuteWithGogen(p.GoGenProgram(), input, gogen.Unwrap())
+		output, _, errs = vm.BootAndExecuteWithGogen(p.ExecutionProgram(), input, gogen.Unwrap())
 	} else if checkpointing.HasValue() {
 		// Fast-mode execution via interpreter (with checkpointing)
 		// Boot and execute fast machine
@@ -345,7 +317,7 @@ func (p *BinaryFile[F, W]) Trace(input map[string]bit.Array, cfg vm.TraceConfig,
 	var (
 		// Initialise trace builder from configuration
 		builder = vm.NewTraceBuilder[W, F, Tracer[F, W]](cfg,
-			p.ExecutionProgram(), p.TracingProgram(), p.GoGenProgram(), p.AirConstraints())
+			p.ExecutionProgram(), p.TracingProgram(), p.AirConstraints())
 	)
 	// Execute machine
 	return builder.BootAndTrace(input)

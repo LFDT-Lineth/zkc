@@ -47,20 +47,22 @@ func NewGoGenManager() *GoGenManager {
 // GoGenGenerate compiles a bytecode program into native Go source: the "fast
 // execution mode" alternative to interpreting the program.  Where the bytecode
 // interpreter builds a decode-dispatch loop, this emits plain Go the compiler
-// can optimise — and it consumes the program over Uint and mirrors the
-// semantics of the reference (i.e. bytecode) interpreter.
+// can optimise — and it consumes a program over any machine word W with a
+// bandwidth of at most 128 bits (otherwise an error is returned), and mirrors
+// the semantics of the reference (i.e. bytecode) interpreter.
 //
 // The result is a standalone package main whose harness reads the input
 // memories from stdin and writes the output memories (and any checkpoints) to
 // stdout, so the artefact can be compiled and run as a subprocess (see
 // GoGenCompile).
-func GoGenGenerate(program Program[Uint], cfg GoGenConfig) (string, error) {
+func GoGenGenerate[W Word[W]](program Program[W], cfg GoGenConfig) (string, error) {
 	return gogen.Generate(program, cfg)
 }
 
 // BootAndExecuteWithGogen executes the given program by generating native Go,
-// compiling it, and running the resulting binary as a subprocess.
-func BootAndExecuteWithGogen(program Program[Uint], input map[string]bit.Array, executor *gogen.Environment,
+// compiling it, and running the resulting binary as a subprocess.  As for
+// GoGenGenerate, the machine word W must have a bandwidth of at most 128 bits.
+func BootAndExecuteWithGogen[W Word[W]](program Program[W], input map[string]bit.Array, executor *gogen.Environment,
 ) (map[string]bit.Array, bool, []error) {
 	var (
 		output map[string]bit.Array
@@ -91,8 +93,9 @@ func BootAndExecuteWithGogen(program Program[Uint], input map[string]bit.Array, 
 // Go, compiling it, and running the resulting binary as a subprocess.  In this
 // case, the generated Go code is instrumented to generate checkpoint dumps
 // according to the given strategy, and these are then passed on to the
-// checkpointing function.
-func BootAndCheckpointWithGogen(program Program[Uint], input map[string]bit.Array, cp CheckPointer,
+// checkpointing function.  As for GoGenGenerate, the machine word W must have a
+// bandwidth of at most 128 bits.
+func BootAndCheckpointWithGogen[W Word[W]](program Program[W], input map[string]bit.Array, cp CheckPointer,
 	executor *gogen.Environment) (map[string]bit.Array, bool, []error) {
 	var (
 		output       map[string]bit.Array

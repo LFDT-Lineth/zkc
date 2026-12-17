@@ -20,7 +20,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 )
 
-func (g *generator) emitShardingStrategyDecl(c *code, cfg Config) error {
+func (g *generator[W]) emitShardingStrategyDecl(c *code, cfg Config) error {
 	var strategy = cfg.CheckPointing.Unwrap()
 	//
 	switch st := strategy.(type) {
@@ -39,7 +39,7 @@ func (g *generator) emitShardingStrategyDecl(c *code, cfg Config) error {
 	return nil
 }
 
-func (g *generator) emitShardingStrategyTick(c *code, id uint, fn *descFunction, cfg Config) error {
+func (g *generator[W]) emitShardingStrategyTick(c *code, id uint, fn *descFunction[W], cfg Config) error {
 	var strategy = cfg.CheckPointing.Unwrap()
 	//
 	switch st := strategy.(type) {
@@ -50,7 +50,7 @@ func (g *generator) emitShardingStrategyTick(c *code, id uint, fn *descFunction,
 	}
 }
 
-func (g *generator) emitStaticShardingStrategyTick(c *code, id uint, fn *descFunction,
+func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *descFunction[W],
 	strategy descriptor.StaticShardingStrategy) error {
 	//
 	var (

@@ -41,24 +41,24 @@ func skipTarget(vi, ci, skip, vecLen uint) pos {
 // collectLabels gathers every 2-D PC position targeted by a skip or jump, so the
 // emitter knows exactly which positions need a Go label (Go rejects unused
 // labels, so we must not over-emit).
-func collectLabels(code BytecodeVector) map[pos]bool {
+func collectLabels[W word.Word[W]](code BytecodeVector[W]) map[pos]bool {
 	labels := map[pos]bool{}
 
 	for vi, vec := range code {
 		n := uint(len(vec.Bytecodes))
 		for ci, insn := range vec.Bytecodes {
 			switch x := insn.(type) {
-			case *bytecode.Skip[word.Uint]:
+			case *bytecode.Skip[W]:
 				labels[skipTarget(uint(vi), uint(ci), uint(x.Skip), n)] = true
-			case *bytecode.SkipIf[word.Uint]:
+			case *bytecode.SkipIf[W]:
 				labels[skipTarget(uint(vi), uint(ci), uint(x.Skip), n)] = true
-			case *bytecode.Jmp[word.Uint]:
+			case *bytecode.Jmp[W]:
 				labels[pos{uint(x.Target), 0}] = true
-			case *bytecode.Switch[word.Uint]:
+			case *bytecode.Switch[W]:
 				for _, cse := range x.Cases {
 					labels[skipTarget(uint(vi), uint(ci), uint(cse.Skip), n)] = true
 				}
-			case *bytecode.Dispatch[word.Uint]:
+			case *bytecode.Dispatch[W]:
 				for _, cse := range x.Cases {
 					labels[skipTarget(uint(vi), uint(ci), uint(cse.Skip), n)] = true
 				}
@@ -74,7 +74,7 @@ func collectLabels(code BytecodeVector) map[pos]bool {
 // lowest-indexed register (Base) holds the most-significant limb; vectors are
 // therefore compared lexicographically from Base downwards, matching
 // executeSkipIf_rv.  Two-limb elements compare their high limbs first.
-func (g *generator) condExpr(fn *descFunction, x *bytecode.SkipIf[word.Uint]) (string, error) {
+func (g *generator[W]) condExpr(fn *descFunction[W], x *bytecode.SkipIf[W]) (string, error) {
 	lhsOps, err := g.registerOperands(fn, x.Left.Registers())
 	if err != nil {
 		return "", err
@@ -116,7 +116,7 @@ func (g *generator) condExpr(fn *descFunction, x *bytecode.SkipIf[word.Uint]) (s
 // A case value fits in 64 bits, so a wide source can only match when its high
 // limb is zero; we therefore switch on the low limb under a high-limb-zero
 // guard, leaving any wide non-zero source to fall through.
-func (g *generator) emitMultiwaySkip(c *code, fn *descFunction, x *bytecode.Switch[word.Uint],
+func (g *generator[W]) emitMultiwaySkip(c *code, fn *descFunction[W], x *bytecode.Switch[W],
 	vi, ci, vecLen uint) error {
 	source, err := g.registerOperand(fn, x.Source)
 	if err != nil {
@@ -155,7 +155,7 @@ func (g *generator) emitMultiwaySkip(c *code, fn *descFunction, x *bytecode.Swit
 // bits: control transfers to the target of the first case whose (1-bit)
 // register is set, and falls through when none is.  This mirrors
 // interpreter.executeDispatch.
-func (g *generator) emitDispatch(c *code, fn *descFunction, x *bytecode.Dispatch[word.Uint],
+func (g *generator[W]) emitDispatch(c *code, fn *descFunction[W], x *bytecode.Dispatch[W],
 	vi, ci, vecLen uint) error {
 	c.line("switch {")
 	//

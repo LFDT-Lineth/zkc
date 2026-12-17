@@ -35,9 +35,9 @@ func TraceExpansion[F field.Element[F]](config Config, schema sc.Schema[F], tr t
 	//
 	if config.Parallel {
 		// Run (parallel) trace expansion
-		tr, err = ParallelTraceExpansion(config.BatchSize, schema, tr)
+		tr, err = ParallelTraceExpansion(config, schema, tr)
 	} else {
-		tr, err = SequentialTraceExpansion(schema, tr)
+		tr, err = SequentialTraceExpansion(config, schema, tr)
 	}
 	//
 	return tr, err
@@ -46,7 +46,8 @@ func TraceExpansion[F field.Element[F]](config Config, schema sc.Schema[F], tr t
 // SequentialTraceExpansion expands a given trace according to a given schema.
 // More specifically, that means computing the actual values for any
 // assignments.  This is done using a straightforward sequential algorithm.
-func SequentialTraceExpansion[F field.Element[F]](schema sc.Schema[F], tr trace.Shard[F]) (trace.Shard[F], error) {
+func SequentialTraceExpansion[F field.Element[F]](config Config, schema sc.Schema[F], tr trace.Shard[F],
+) (trace.Shard[F], error) {
 	var (
 		err      error
 		expander = NewExpander(schema.Width(), schema.Assignments())
@@ -56,15 +57,21 @@ func SequentialTraceExpansion[F field.Element[F]](schema sc.Schema[F], tr trace.
 	tr = trace.NewShard(modules)
 	// Compute each assignment in turn
 	for !expander.Done() {
-		var cols []array.Array[F]
+		var (
+			cols []array.Array[F]
+			pad  bool
+		)
 		// Get next assignment
 		ith := expander.Next(1)[0]
 		// Compute ith assignment(s)
-		if cols, err = ith.Compute(tr, schema); err != nil {
+		if cols, pad, err = ith.Compute(tr, schema); err != nil {
 			return tr, err
+		} else if pad {
+			// Apply additional padding (if requested)
+			padForAssignment(config.Padding, ith, schema, tr, cols)
 		}
 		// Fill all computed columns
-		fillComputedColumns(ith.RegistersWritten(), cols, modules)
+		fillComputedColumns(ith.Context(), ith.RegistersWritten(), cols, modules)
 	}
 	// Done
 	return tr, nil
@@ -75,7 +82,7 @@ func SequentialTraceExpansion[F field.Element[F]](schema sc.Schema[F], tr trace.
 // continuous approach.  This is for two reasons: firstly, the latter would
 // require locks that would slow down evaluation performance; secondly, the vast
 // majority of jobs are run in the very first wave.
-func ParallelTraceExpansion[F field.Element[F]](batchsize uint, schema sc.Schema[F], tr trace.Shard[F],
+func ParallelTraceExpansion[F field.Element[F]](config Config, schema sc.Schema[F], tr trace.Shard[F],
 ) (trace.Shard[F], error) {
 	var (
 		batchNum = 0
@@ -89,12 +96,17 @@ func ParallelTraceExpansion[F field.Element[F]](batchsize uint, schema sc.Schema
 	for !expander.Done() {
 		var (
 			stats = util.NewPerfStats()
-			batch = expander.Next(batchsize)
+			batch = expander.Next(config.BatchSize)
 		)
 		// Process all assignments in this wave in parallel using a worker pool.
 		results := array.ParallelMap(batch, func(_ uint, ith sc.Assignment[F]) columnBatch[F] {
-			cols, err := ith.Compute(tr, schema)
-			return columnBatch[F]{ith.RegistersWritten(), cols, err}
+			cols, pad, err := ith.Compute(tr, schema)
+			// Apply additional padding (if requested)
+			if err == nil && pad {
+				padForAssignment(config.Padding, ith, schema, tr, cols)
+			}
+			//
+			return columnBatch[F]{ith.Context(), ith.RegistersWritten(), cols, err}
 		})
 		// Check for errors and fill computed columns into the trace.
 		for _, r := range results {
@@ -103,7 +115,7 @@ func ParallelTraceExpansion[F field.Element[F]](batchsize uint, schema sc.Schema
 				return tr, r.err
 			}
 			//
-			fillComputedColumns(r.targets, r.columns, modules)
+			fillComputedColumns(r.context, r.targets, r.columns, modules)
 		}
 		// Log stats about this batch
 		stats.Log(fmt.Sprintf("Expansion batch %d (remaining %d)", batchNum, expander.Count()))
@@ -129,23 +141,25 @@ func extractModules[F field.Element[F]](tr trace.Shard[F]) []trace.Module[F] {
 // Fill a set of columns with their computed results.  The column index is that
 // of the first column in the sequence, and subsequent columns are index
 // consecutively.
-func fillComputedColumns[F field.Element[F]](refs []register.Ref, cols []array.Array[F], modules []trace.Module[F]) {
+func fillComputedColumns[F field.Element[F]](context uint, regs []register.Id, cols []array.Array[F],
+	modules []trace.Module[F]) {
+	var module = modules[context]
 	// Add all columns
-	for i, ref := range refs {
-		var (
-			mid = ref.Module()
-			rid = ref.Column().Unwrap()
-			col = cols[i]
-		)
+	for i, rid := range regs {
+		var col = cols[i]
 		// Expand it, recording the updated module.
-		modules[mid] = modules[mid].Expand(rid, col)
+		module = module.Expand(rid.Unwrap(), col)
 	}
+	// Finalise expanded module
+	modules[context] = module
 }
 
 // Result from given computation.
 type columnBatch[F field.Element[F]] struct {
+	// Target module for this batch
+	context uint
 	// Target registers for this batch
-	targets []register.Ref
+	targets []register.Id
 	// The computed columns in this batch.
 	columns []array.Array[F]
 	// An error (should one arise)

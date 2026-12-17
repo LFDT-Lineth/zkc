@@ -615,6 +615,7 @@ func RegisterGobTypes[W word.Word[W]]() {
 	gob.Register(&FieldToUint[W]{})
 	gob.Register(&Intrinsic[W]{})
 	gob.Register(&Jmp[W]{})
+	gob.Register(&MulAdd[W]{})
 	gob.Register(&ReadWrite[W]{})
 	gob.Register(&Ret[W]{})
 	gob.Register(&Skip[W]{})

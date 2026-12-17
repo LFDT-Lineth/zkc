@@ -1,0 +1,19 @@
+//error:12:1-17:module "h" unreachable via lookups from entry point "main"
+// calling a (reachable) global function does not make the caller reachable.
+pub input data(address:u16) -> (byte:u8)
+pub output result(address:u16) -> (byte:u8)
+
+#[global]
+fn g(x:u16) -> ! {
+    done
+}
+
+// never called
+fn h(x:u16) -> ! {
+    g!(x)
+}
+
+fn main() -> ! {
+    result[0] = data[0]
+    g!(0)
+}

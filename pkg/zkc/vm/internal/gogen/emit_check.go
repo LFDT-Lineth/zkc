@@ -17,7 +17,6 @@ import (
 	"fmt"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // Runtime failures (width-check violations, underflow, division by zero, FAIL)
@@ -29,7 +28,7 @@ import (
 // bound proves the check dead (omitted entirely) or the exact value proves it
 // always fires (unconditional failure).  Wide (lo/hi pair) values and wide
 // targets check the relevant limbs.
-func (g *generator) checkWidth(c *code, op operand, w uint) {
+func (g *generator[W]) checkWidth(c *code, op operand, w uint) {
 	if w >= 128 || fits(op.max, w) {
 		return // the value provably fits the target
 	}
@@ -66,7 +65,7 @@ func (g *generator) checkWidth(c *code, op operand, w uint) {
 // Like store checks, the check is elided when the bound analysis proves it
 // dead; when it survives, flow past it proves the value fits, so the target's
 // interval is refined to the checked width.
-func (g *generator) emitCheckCast(c *code, fn *descFunction, x *bytecode.CheckCast[word.Uint]) error {
+func (g *generator[W]) emitCheckCast(c *code, fn *descFunction[W], x *bytecode.CheckCast[W]) error {
 	op, err := g.registerOperand(fn, x.Target)
 	if err != nil {
 		return err
