@@ -1,0 +1,17 @@
+pub input in(address:u12) -> (in:u128)
+
+// prove that (x >> n) as u64 == r.  Here, the target of the shift is narrower
+// than the value being shifted and, hence, a shift amount can exceed the width
+// of the target without shifting out every bit of the value, whilst the shift
+// fails whenever its result does not fit within the target.
+fn main() {
+    var x:u128 = in[0]
+    var n:u8 = in[1] as u8
+    var r_exp:u64 = in[2] as u64
+
+    var r:u64 = (x >> n) as u64
+
+    if (r != r_exp) {
+        fail
+    }
+}

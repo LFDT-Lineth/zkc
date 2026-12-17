@@ -140,7 +140,7 @@ func expandDivMod[W Word[W]](q, r, w, x bytecode.RegisterId, y bytecode.Operand[
 			[]bytecode.RegisterVector{
 				bytecode.NewRegisterVector(q), bytecode.NewRegisterVector(r), bytecode.NewRegisterVector(w),
 			},
-			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), y}),
+			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), y}, util.None[uint16]()),
 		mulQY,
 		bytecode.AddConst(qyr, []bytecode.RegisterId{qy, r}, zero, nX_bw),
 		bytecode.SubConst(z, []bytecode.RegisterId{x, qyr}, zero, nX_bw),

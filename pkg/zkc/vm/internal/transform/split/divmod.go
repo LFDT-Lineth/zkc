@@ -14,6 +14,7 @@
 package split
 
 import (
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
@@ -52,7 +53,7 @@ func DivMod[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.DivMod[W]) []Byt
 		[]bytecode.Operand[W]{
 			bytecode.NewRegisterVectorOperand[W](dividend),
 			divisor,
-		})}
+		}, util.None[uint16]())}
 }
 
 // Operand splits an operand into limbs: a register operand becomes the limb

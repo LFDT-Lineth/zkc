@@ -165,7 +165,7 @@ func (p programToProgram[W1, W2]) lowerBytecode(b bytecode.Bytecode[W1]) bytecod
 			sources[i] = p.convertOperandVector(s)
 		}
 		//
-		return &bytecode.Intrinsic[W2]{Op: b.Op, Targets: b.Targets, Sources: sources}
+		return &bytecode.Intrinsic[W2]{Op: b.Op, Targets: b.Targets, Sources: sources, Bitwidth: b.Bitwidth}
 	case *bytecode.Jmp[W1]:
 		return &bytecode.Jmp[W2]{Target: b.Target}
 	case *bytecode.ReadWrite[W1]:

@@ -1556,14 +1556,15 @@ func (p *Interpreter[W]) executeDivModConst(pc uint32, codes []uint32, pool, sta
 // executeIntrinsic implements INTRINSIC: it decodes the operation selector and
 // dispatches to the corresponding intrinsic (DIV_HINT or WIDE_SHL).
 func (p *Interpreter[W]) executeIntrinsic(pc uint32, codes []uint32, pool, stack []W) (uint32, error) {
-	op, targets, sources, n := encoding.DecodeIntrinsicOperands(pc, codes)
+	op, targets, sources, bitwidth, n := encoding.DecodeIntrinsicOperands(pc, codes)
 	//
 	switch op {
 	case bytecode.DIV_HINT:
 		return p.executeDivHint(pc, n, targets, sources, pool, stack)
 	case bytecode.WIDE_SHL:
-		return p.executeWideShlHint(pc, n, targets, sources, pool, stack)
+		return p.executeWideShlHint(pc, n, bitwidth, targets, sources, pool, stack)
 	case bytecode.WIDE_SHR:
+		// NOTE: the operand bitwidth is not needed for a right shift.
 		return p.executeWideShrHint(pc, n, targets, sources, pool, stack)
 	case bytecode.WIDE_DIVMOD:
 		return p.executeWideDivModHint(pc, n, targets, sources, pool, stack)
@@ -1612,220 +1613,64 @@ func (p *Interpreter[W]) executeDivHint(pc, n uint32, targets, sources encoding.
 }
 
 // executeWideShlHint implements the WIDE_SHL hint: it computes value << shift
-// truncated to the total bitwidth of the target vector (matching the Bitwise
-// SHL instruction, which masks its result to the operation bitwidth) and
-// distributes it across the target vector.  The value is treated as a
-// little-endian sequence of machine words and shifted with the per-word carry
-// chained across the words (see shl64), so operands of any width — including
-// those wider than a double word — are handled without big.Int.
-func (p *Interpreter[W]) executeWideShlHint(pc, n uint32, targets, sources encoding.Operands,
+// masked to the operand bitwidth (matching the Bitwise SHL instruction) and
+// distributes it across the target vector, failing if it does not fit within
+// that vector.  The value is held as a wide word (see WideWord), so operands
+// of any width — including those wider than a double word — are handled
+// without big.Int.
+func (p *Interpreter[W]) executeWideShlHint(pc, n uint32, bitwidth uint, targets, sources encoding.Operands,
 	pool, stack []W) (uint32, error) {
 	var (
 		regs  = p.program.Module(p.fid).Registers()
-		value = packOperand(regs, &sources, pool, stack)
-		// Peek at the target width without consuming the iterator that
-		// unpackResult reads below.
-		peek  = targets
-		width = intrinsicVectorWidth(regs, &peek)
-		shift = shiftAmount(packOperand(regs, &sources, pool, stack), uint64(width))
+		value = LoadWideWord(regs, &sources, pool, stack)
+		// A shift of (at least) the operand bitwidth clears the result, since
+		// that is sliced to the operand bitwidth.
+		shift  = LoadWideWord(regs, &sources, pool, stack).Min64(uint64(bitwidth))
+		result = value.Shl(shift).Slice(bitwidth)
 	)
 	//
-	unpackResult(regs, &targets, shl64(value, shift), stack)
+	if err := p.storeShiftResult(regs, &targets, result, stack); err != nil {
+		return pc, err
+	}
 	//
 	return pc + n, nil
 }
 
 // executeWideShrHint implements the WIDE_SHR hint: it computes value >> shift
-// truncated to the total bitwidth of the target vector (matching the Bitwise
-// SHR instruction) and distributes it across the target vector, using the same
-// word-native, carry-chained approach as executeWideShlHint (see shr64).
+// (matching the Bitwise SHR instruction) and distributes it across the target
+// vector, failing if it does not fit within that vector.  As for
+// executeWideShlHint, the value is held as a wide word.  Observe the target can
+// be narrower than the value (e.g. "(x >> 80) as u64" for some x:u128) and,
+// hence, the shift is not bounded by the target's width.
 func (p *Interpreter[W]) executeWideShrHint(pc, n uint32, targets, sources encoding.Operands,
 	pool, stack []W) (uint32, error) {
 	var (
 		regs  = p.program.Module(p.fid).Registers()
-		value = packOperand(regs, &sources, pool, stack)
-		peek  = targets
-		width = intrinsicVectorWidth(regs, &peek)
-		shift = shiftAmount(packOperand(regs, &sources, pool, stack), uint64(width))
+		value = LoadWideWord(regs, &sources, pool, stack)
+		// No bound is required since, unlike a left shift, a right shift never
+		// grows the value.
+		shift = LoadWideWord(regs, &sources, pool, stack).Min64(math.MaxUint64)
 	)
 	//
-	unpackResult(regs, &targets, shr64(value, shift), stack)
+	if err := p.storeShiftResult(regs, &targets, value.Shr(shift), stack); err != nil {
+		return pc, err
+	}
 	//
 	return pc + n, nil
 }
 
-// shl64 shifts the multi-limb value held in values — a little-endian sequence of
-// machine words (values[0] least significant) — left by the given number of
-// bits, returning the (possibly longer) little-endian result.  It chains each
-// word's Shl64 carry-out (the high half) into the next word, so the value is
-// never materialised in a single fixed-width accumulator and any width is
-// handled.  A shift of zero bits degenerates to a whole-word offset.
-func shl64[W word.Word[W]](values []W, width uint64) []W {
-	var (
-		zero      W
-		bandwidth = uint64(zero.Bandwidth())
-		whole     = width / bandwidth
-		bits      = width % bandwidth
-		out       = make([]W, uint64(len(values))+whole+1)
-		carry     W
-	)
+// storeShiftResult distributes the result of a wide shift across the next
+// (base, len) target register vector (see WideWord.Store), failing if the
+// result does not fit within that vector's total width.
+func (p *Interpreter[W]) storeShiftResult(regs []descriptor.Register[W], iter *encoding.Operands,
+	result WideWord, stack []W) error {
+	var width = result.Store(regs, iter, stack)
 	//
-	for i, v := range values {
-		hi, lo := v.Shl64(bits)
-		out[uint64(i)+whole] = lo.Or(carry)
-		carry = hi
+	if !result.FitsWithin(width) {
+		return p.failure("bit overflow (0x%s not u%d)", result.BigInt().Text(16), width)
 	}
 	//
-	out[uint64(len(values))+whole] = carry
-	//
-	return out
-}
-
-// shr64 shifts the multi-limb value held in values — a little-endian sequence of
-// machine words — right by the given number of bits, returning the little-endian
-// result.  Symmetric to shl64: the low bits of each next-more-significant word
-// are folded into the top of the current word.
-func shr64[W word.Word[W]](values []W, width uint64) []W {
-	var (
-		zero      W
-		bandwidth = uint64(zero.Bandwidth())
-		whole     = width / bandwidth
-		bits      = width % bandwidth
-	)
-	//
-	if whole >= uint64(len(values)) {
-		// Every bit is shifted out.
-		return []W{zero}
-	}
-	//
-	var out = make([]W, uint64(len(values))-whole)
-	//
-	for j := range out {
-		var (
-			src = uint64(j) + whole
-			val = values[src].Shr64(bits)
-		)
-		// Fold in the low bits of the next word, which move into the top of this
-		// one.
-		if bits > 0 && src+1 < uint64(len(values)) {
-			_, top := values[src+1].Shl64(bandwidth - bits)
-			val = val.Or(top)
-		}
-		//
-		out[j] = val
-	}
-	//
-	return out
-}
-
-// packOperand reads the next (base, len) register vector and returns its value
-// as a little-endian sequence of machine words (words[0] least significant).
-// The lowest-indexed register holds the most-significant limb, so limbs are read
-// least-significant first (highest index down to base) and placed at an
-// increasing bit offset, spilling into the next word as the offset crosses a
-// word boundary.  A bit cursor is used so the limb width need not divide the
-// machine word bandwidth.
-func packOperand[W word.Word[W]](regs []descriptor.Register[W], iter *encoding.Operands, pool, stack []W) []W {
-	var (
-		base, nbOfValues, isConst = iter.NextOperand()
-		zero                      W
-		bandwidth                 = zero.Bandwidth()
-		words                     []W
-		cur                       W
-		off                       uint
-	)
-	// A constant operand is single value by construction.
-	if isConst {
-		if nbOfValues != 1 {
-			panic(fmt.Sprintf("constant operand expect 1 value, got %d", nbOfValues))
-		}
-
-		return []W{pool[base]}
-	}
-	//
-	for i := int(nbOfValues) - 1; i >= 0; i-- {
-		var (
-			reg    = base + uint16(i)
-			w      = bitwidthOf(regs, reg)
-			hi, lo = stack[reg].Shl64(uint64(off))
-		)
-		//
-		cur = cur.Or(lo)
-		off += w
-		// The word is full: emit it and carry the overflow into the next.
-		if off >= bandwidth {
-			words = append(words, cur)
-			cur = hi
-			off -= bandwidth
-		}
-	}
-	// Flush any partial final word (and guarantee at least one word).
-	if off > 0 || len(words) == 0 {
-		words = append(words, cur)
-	}
-	//
-	return words
-}
-
-// unpackResult distributes the low bits of a little-endian machine-word sequence
-// across the next (base, len) target register vector, truncating to that
-// vector's total width.  The lowest-indexed register holds the most-significant
-// limb, so limbs are written least-significant first (highest index down to
-// base), reading each limb's bits from the word stream at an increasing bit
-// offset.  Any bits above the target width (e.g. bits shifted out of range) are
-// silently dropped, so — unlike storeIntrinsicResult — there is no overflow.
-func unpackResult[W word.Word[W]](regs []descriptor.Register[W], iter *encoding.Operands, words, stack []W) {
-	var (
-		base      = iter.Next()
-		length    = uint(iter.Next())
-		zero      W
-		bandwidth = zero.Bandwidth()
-		off       uint
-	)
-	//
-	for i := int(length) - 1; i >= 0; i-- {
-		var (
-			reg     = base + uint16(i)
-			w       = bitwidthOf(regs, reg)
-			wordIdx = off / bandwidth
-			bitIdx  = off % bandwidth
-			val     W
-		)
-		//
-		if wordIdx < uint(len(words)) {
-			val = words[wordIdx].Shr64(uint64(bitIdx))
-			// Fold in bits from the next word when this limb straddles a word
-			// boundary.
-			if bitIdx+w > bandwidth && wordIdx+1 < uint(len(words)) {
-				_, top := words[wordIdx+1].Shl64(uint64(bandwidth - bitIdx))
-				val = val.Or(top)
-			}
-		}
-		//
-		stack[reg] = val.Slice(w)
-		off += w
-	}
-}
-
-// shiftAmount reduces a packed shift-count operand to a single uint64, clamped
-// to maxShift.  A shift of at least maxShift bits clears the whole result, so
-// any amount that does not fit in the low word — or is already >= maxShift — is
-// clamped to maxShift.  This keeps the amount word-native and bounds the
-// shl64 / shr64 allocation against a pathologically large count.
-func shiftAmount[W word.Word[W]](words []W, maxShift uint64) uint64 {
-	// A set bit above the low word implies a count of at least 2^bandwidth,
-	// which dwarfs any register width; clamp.
-	for _, w := range words[1:] {
-		if w.Cmp64(0) != 0 {
-			return maxShift
-		}
-	}
-	//
-	if words[0].Cmp64(maxShift) >= 0 {
-		return maxShift
-	}
-	//
-	return words[0].Uint64()
+	return nil
 }
 
 // executeWideDivModHint implements the WIDE_DIVMOD intrinsic: it reconstructs
@@ -1854,22 +1699,6 @@ func (p *Interpreter[W]) executeWideDivModHint(pc, n uint32, targets, sources en
 	}
 	//
 	return pc + n, nil
-}
-
-// intrinsicVectorWidth returns the combined bitwidth of the next (base, len) register
-// vector in the iterator, consuming that vector.
-func intrinsicVectorWidth[W word.Word[W]](regs []descriptor.Register[W], iter *encoding.Operands) uint {
-	var (
-		base   = iter.Next()
-		length = uint(iter.Next())
-		total  uint
-	)
-	//
-	for i := uint(0); i < length; i++ {
-		total += bitwidthOf(regs, base+uint16(i))
-	}
-	//
-	return total
 }
 
 // loadIntrinsicOperand reconstructs the value of a single hint operand from the
