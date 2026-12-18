@@ -7,13 +7,13 @@ fn main() {
 
 #[native]
 fn is_zero(x:u16) -> (y:u1) {
-  var z:u10
-  //
-  if x == 0 {
-    z = 0
-  } else {
-    z = 1
-  }
-  //
-  y = z as u1
+    var z:u10
+    //
+    if x == 0 {
+        z = 0
+    } else {
+        z = 1
+    }
+    //
+    y = z as u1
 }
