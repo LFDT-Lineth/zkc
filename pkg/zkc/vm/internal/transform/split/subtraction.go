@@ -85,7 +85,12 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 	if insn.Op == bytecode.OP_CSUB {
 		return !insn.Constant.FitsWithin(mapping.RegisterWidth())
 	}
-	//
+	// FIXME: there is a known bug here being addressed separately under #2342.
+	// Specifically, subtraction should split when either the constant *or* the
+	// bitwidth does not fit.  This change cannot be applied here, since it then
+	// exposes problems related to the handling of wide constants.  In such
+	// cases, we can have chunks with empty sources on which a borrow is then
+	// (incorrectly) appended.
 	return !insn.Constant.FitsWithin(mapping.RegisterWidth()) && bitwidth < mapping.BandWidth()
 }
 

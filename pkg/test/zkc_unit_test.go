@@ -1081,6 +1081,21 @@ func Test_ZkcUnit_Shift_18(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/shift_18", DEFAULT_UNIT_CONFIG.Constraints(false))
 }
 
+// shl whose width (u128) exceeds that of every operand (u64/u8) and the 64-bit
+// register width, while still fitting within Uint128's bandwidth
+func Test_ZkcUnit_Shift_19(t *testing.T) {
+	// As for shift_18, tracing-mode execution only catches overflow into the
+	// limb immediately above the target; hence only fast-mode execution is tested.
+	checkZkcUnit(t, "zkc/unit/shift_19", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
+// shl whose width (u96) exceeds that of every operand (u64/u8) and the 64-bit
+// register width, while lying strictly below Uint128's bandwidth
+func Test_ZkcUnit_Shift_20(t *testing.T) {
+	// As for shift_18, only fast-mode execution is tested.
+	checkZkcUnit(t, "zkc/unit/shift_20", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
 // ===================================================================
 // [#Native] Tests
 // ===================================================================
@@ -1828,6 +1843,14 @@ func Test_ZkcUnit_Mul_09(t *testing.T) {
 
 func Test_ZkcUnit_Mul_10(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/mul_10", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Mul_11(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_11", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Mul_12(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_12", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================

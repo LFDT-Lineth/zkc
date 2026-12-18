@@ -44,14 +44,16 @@ func (g *generator[W]) emitShardingStrategyTick(c *code, id uint, fn *descFuncti
 	//
 	switch st := strategy.(type) {
 	case *descriptor.StaticShardingStrategy:
-		return g.emitStaticShardingStrategyTick(c, id, fn, *st)
+		g.emitStaticShardingStrategyTick(c, id, fn, *st)
+
+		return nil
 	default:
 		return errors.New("unknown sharding strategy")
 	}
 }
 
 func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *descFunction[W],
-	strategy descriptor.StaticShardingStrategy) error {
+	strategy descriptor.StaticShardingStrategy) {
 	//
 	var (
 		clkVarName      = fmt.Sprintf("clk_%s", sanitize(strategy.Pivot()))
@@ -69,9 +71,7 @@ func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *desc
 	// The checkpoint records this function's arguments (including any
 	// threaded stamps), packed from the parameters at the point of
 	// capture.
-	if err := g.emitCheckpointArgs(c, fn); err != nil {
-		return err
-	}
+	g.emitCheckpointArgs(c, fn)
 	// The clock fires on (and is reset at) every ShardSteps-th entry.
 	// Hence, that is exactly the number of entries since the previous
 	// checkpoint (including this one), as counted by
@@ -83,6 +83,4 @@ func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *desc
 	c.commentf("reset step count")
 	c.linef("%s = 0", stepVarName)
 	c.linef("}")
-	//
-	return nil
 }
