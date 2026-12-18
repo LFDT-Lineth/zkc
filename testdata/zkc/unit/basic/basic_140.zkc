@@ -1,12 +1,13 @@
 pub input data(addr:u8) -> (word:u16)
-pub output out(addr:u8) -> (word:u25)
+pub output out(addr:u8) -> (word:u17)
 
-// On GF_8209, the top byte of lo has no corresponding source limb.
-// It must compute 0 - borrow
+// On GF_8209, the sign comes from the high bit of a + b or the
+// borrow from subtracting its low 16 bits.
 fn main() {
-    var x:u16 = data[0]
+    var a:u16 = data[0]
+    var b:u1 = data[1] as u1
     var sign:u1
-    var lo:u24
-    sign::lo = (x - 1) as u25
+    var lo:u16
+    sign::lo = (0 - a - (b as u16)) as u17
     out[0] = sign::lo
 }

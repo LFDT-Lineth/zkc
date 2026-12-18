@@ -28,8 +28,7 @@ type partSub[W word.Word[W]] struct {
 	targets  []RegisterId
 	sources  []RegisterId
 	constant W
-	// bitwidth is the width of this chunk's targets before a borrow line is
-	// appended.
+	// bitwidth excludes any sign bit or appended borrow on arithmetic chunks.
 	bitwidth uint16
 }
 
@@ -196,7 +195,11 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	}
 	// Handle CSUB case
 	if insn.Op == bytecode.OP_CSUB {
-		return append(array.Map(chunks, csubAssignment[W]), context...)
+		codes := array.Map(chunks, func(_ uint, chunk partSub[W]) Bytecode[W] {
+			return csubAssignment(alloc, chunk)
+		})
+		//
+		return append(codes, context...)
 	}
 	// Convert chunks into assignments
 	return append(array.Map(chunks, subAssignment[W]), context...)
@@ -330,16 +333,26 @@ func subAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
 	return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 }
 
-// csubAssignment lowers a chunk back into a concrete unsigned constantMinusVector
-// instruction.
-func csubAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
+// csubAssignment lowers a constant subtraction chunk into bytecode.
+func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Bytecode[W] {
 	var zero W
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
 	}
+	// If the target is only the sign bit, -sign = 0 - high - borrow, so sign = high + borrow.
+	if isZeroMinuendSignChunk(alloc, chunk) {
+		return bytecode.AddVec[W](chunk.targets, chunk.sources, 1)
+	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+}
+
+// isZeroMinuendSignChunk reports whether a CSUB chunk has a zero minuend
+// and targets only the sign bit, with no magnitude bits.
+func isZeroMinuendSignChunk[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
+	return chunk.bitwidth == 0 && len(chunk.targets) == 1 && chunk.constant.Cmp64(0) == 0 &&
+		chunkBitwidth(alloc, chunk.targets) == 1
 }
 
 // isStandaloneBitChunk reports whether the chunk has a single one-bit target,
