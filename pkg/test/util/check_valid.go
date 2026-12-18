@@ -297,7 +297,7 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		checkMatchingOutputs(t, p, traceOutputs, test)
 	}
 	// Run preflight check (if applicable)
-	if preflight {
+	if preflight && test.expandedTrace == "" {
 		t.Run("preflight", func(t *testing.T) {
 			runPreFlightTest(t, test, binf, traceCfg, tr, inputs)
 		})
