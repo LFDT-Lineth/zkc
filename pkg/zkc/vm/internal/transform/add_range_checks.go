@@ -198,21 +198,37 @@ func decomposeAll(worklist *BitwidthSet) map[uint]RangeSplit {
 	return splits
 }
 
-// decompose chooses how to destructure a width n > maxStaticWidth into two halves summing to
-// n.  It first tries to reuse an existing pair of required widths (n1, n2) with
-// n1 + n2 == n, which avoids introducing fresh range tables; the smallest such
-// n1 is chosen for determinism.  Failing
-// that, it peels off the highest power of two below n, leaving the (smaller)
-// remainder as the low half.  A width counts as reusable if it has already been
-// discovered (whether still queued or already decided).
+// decompose chooses how to destructure a width n > maxStaticWidth into two halves summing to n
+// The aim is to minimize:
+// - the number of fresh range tables introduced, by reusing existing widths where possible.
+// - the number of add registers introduced. Remember that a register is introduced for up to
+// packedLookups (see --stats) lookupps to different module.
+// -
 func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
-	// Try to reuse an existing pair of widths.
-	for lo := uint(1); lo+lo <= n; lo++ {
+	// First: if n even, and n/2 has already been seen, then return (n/2, n/2). This creates 2 lookups to the same module,
+	// so only one register is introduced by the prover. For n <= 2*maxStaticWidth, it creates lookups to static tables,
+	// so no more cells introduced during trace expansion.
+	if n%2 == 0 && bitwidths.Visited(n/2) {
+		return n / 2, n / 2
+	}
+	// Second, for n1 <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK, if n - n1 has been seen, then return (n1, n - n1).
+	// This creates only 1 lookup to $range_un2. Start by bigger n1 to minimize n2 in order to try to hit a static table
+	// instead of a dynamic one.
+	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK; lo > 0; lo-- {
 		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
 			return lo, n - lo
 		}
 	}
-	// Otherwise peel off the highest power of two below n.
+	// Third: tries to reuse an existing pair of required widths (n1, n2) with
+	// n1 + n2 == n. The smallest such n1 is chosen for determinism.
+	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK + 1; lo+lo <= n; lo++ {
+		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
+			return lo, n - lo
+		}
+	}
+	// Lastly, if no decomposition with already existing module is found, it peels off the highest power of two below n,
+	// leaving the (smaller)
+	// remainder as the low half.
 	hi = highestPowerOfTwoBelow(n)
 	lo = n - hi
 	//
