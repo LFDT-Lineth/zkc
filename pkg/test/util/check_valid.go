@@ -296,20 +296,21 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		// Check matching outputs
 		checkMatchingOutputs(t, p, traceOutputs, test)
 	}
-	// Run preflight check (if applicable)
-	if preflight && test.expandedTrace == "" {
-		t.Run("preflight", func(t *testing.T) {
-			runPreFlightTest(t, test, binf, traceCfg, tr, inputs)
-		})
-	}
-	// Run trace inputs check
-	if len(traceErrors) == 0 && test.expandedTrace == "" {
-		t.Run("trace-inputs", func(t *testing.T) {
-			runTraceInputsTest(t, test, binf, traceCfg, tr, inputs)
-		})
-	}
-	// Run checks on the shape of the trace
+
 	if len(traceErrors) == 0 {
+		// Run preflight check (if applicable)
+		if preflight && test.expandedTrace == "" {
+			t.Run("preflight", func(t *testing.T) {
+				runPreFlightTest(t, test, binf, traceCfg, tr, inputs)
+			})
+		}
+		// Run trace inputs check
+		if test.expandedTrace == "" {
+			t.Run("trace-inputs", func(t *testing.T) {
+				runTraceInputsTest(t, test, binf, traceCfg, tr, inputs)
+			})
+		}
+		// Run checks on the shape of the trace
 		t.Run("trace-shape", func(t *testing.T) {
 			runTraceShapeTests(t, test, binf, traceCfg, tr)
 		})
