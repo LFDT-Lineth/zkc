@@ -198,21 +198,28 @@ func decomposeAll(worklist *BitwidthSet) map[uint]RangeSplit {
 	return splits
 }
 
-// decompose chooses how to destructure a width n > maxStaticWidth into two halves summing to
-// n.  It first tries to reuse an existing pair of required widths (n1, n2) with
-// n1 + n2 == n, which avoids introducing fresh range tables; the smallest such
-// n1 is chosen for determinism.  Failing
-// that, it peels off the highest power of two below n, leaving the (smaller)
-// remainder as the low half.  A width counts as reusable if it has already been
-// discovered (whether still queued or already decided).
+// decompose chooses how to destructure a width n > maxStaticWidth into two halves summing to n
+// The aim is to minimize:
+// - the number of fresh range tables introduced, by reusing existing widths where possible.
+// - the number of new registers introduced. Remember that 1 register is introduced by the prover for up to
+// packedLookups (see --stats) lookups to different module.
+// - lookup to non static tables, which creates more cells and raise the trace expansion time.
 func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
-	// Try to reuse an existing pair of widths.
+	// First: if n even, and n/2 has already been seen, then return (n/2, n/2). This creates 2 lookups to the same module,
+	// so only one register is introduced by the prover. For n <= 2*maxStaticWidth, it creates lookups to static tables,
+	// so no more cells introduced during trace expansion.
+	if n%2 == 0 && bitwidths.Visited(n/2) {
+		return n / 2, n / 2
+	}
+	// Second: tries to reuse an existing pair of required widths (n1, n2) with
+	// n1 + n2 == n. The smallest such n1 is chosen for determinism.
 	for lo := uint(1); lo+lo <= n; lo++ {
 		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
 			return lo, n - lo
 		}
 	}
-	// Otherwise peel off the highest power of two below n.
+	// Lastly, if no decomposition with already existing module is found, it peels off the highest power of two below n,
+	// leaving the (smaller) remainder as the low half.
 	hi = highestPowerOfTwoBelow(n)
 	lo = n - hi
 	//
