@@ -234,14 +234,10 @@ func applyGoGen(t *testing.T, prog vm.Program[vm.Uint], config TestConfig, tests
 	if gogen := config.gogen.UnwrapOr(nil); gogen != nil {
 		var (
 			// Construct suitable gogen config
-			gogenConfig = vm.DEFAULT_GOGEN_CONFIG
+			gogenConfig = vm.DEFAULT_GOGEN_CONFIG.WithSharding(config.sharding)
 			// Construct fast-mode execution program
 			pG = vm.TransformForExecution[vm.Uint, vm.Uint128](prog, vm.DEFAULT_TRANSFORMS)
 		)
-		// Tweak gogen config to match (if applicable)
-		if sharding := config.sharding; sharding.HasValue() {
-			gogenConfig = gogenConfig.WithCheckPointing(sharding.Unwrap())
-		}
 		// build the program
 		if _, err := gogen.Compile(pG, gogenConfig); err != nil {
 			// Raise an error
