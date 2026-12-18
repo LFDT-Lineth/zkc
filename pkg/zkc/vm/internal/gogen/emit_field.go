@@ -31,34 +31,14 @@ type fieldHelpers struct {
 func (f fieldHelpers) any() bool { return f.add || f.sub || f.mul }
 
 // emitFieldOp emits the mod-P chains (executeFieldAdd/Sub/Mul) with the
-// machine's prime modulus baked in as a constant.  Only moduli up to 64
-// bits are supported — anything wider implies wide registers, equally out of
-// scope for now.
+// machine's prime modulus baked in as a constant.  The modulus fits 64 bits
+// (see maxFieldWidth).
 func (g *generator[W]) emitFieldOp(c *code, fn *descFunction[W], x *bytecode.FieldArith[W]) error {
-	if g.modulus.BitLen() > 64 {
-		return fmt.Errorf("gogen: modulus 0x%s wider than 64 bits unsupported", g.modulus.Text(16))
-	}
-
-	target, err := g.limbOf(fn, x.Target)
-	if err != nil {
-		return err
-	}
-
+	target := g.limbOf(fn, x.Target)
 	w := target.width
+	srcs := g.registerOperands(fn, x.Sources)
 
-	srcs, err := g.registerOperands(fn, x.Sources)
-	if err != nil {
-		return err
-	}
-
-	if anyWide(srcs) {
-		return fmt.Errorf("gogen: mod-P operand wider than 64 bits unsupported")
-	}
-
-	konst, err := uintConst(x.Constant)
-	if err != nil {
-		return err
-	}
+	konst := uintConst(x.Constant)
 
 	pm1 := new(big.Int).Sub(g.modulus, big.NewInt(1)) // results are reduced: ≤ P-1
 
@@ -127,12 +107,7 @@ func (g *generator[W]) emitUintToField(c *code, fn *descFunction[W], x *bytecode
 	total := uint(0)
 
 	for _, id := range x.Source {
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return err
-		}
-
-		total += w
+		total += g.regWidth(fn, id)
 	}
 
 	if total > 64 {
@@ -209,17 +184,12 @@ func (g *generator[W]) emitModPHelpers(c *code) {
 }
 
 // vectorWidth is the total bit width of a register vector.
-func (g *generator[W]) vectorWidth(fn *descFunction[W], vec bytecode.RegisterVector) (uint, error) {
+func (g *generator[W]) vectorWidth(fn *descFunction[W], vec bytecode.RegisterVector) uint {
 	var total uint
 
 	for _, id := range vec.Registers() {
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return 0, err
-		}
-
-		total += w
+		total += g.regWidth(fn, id)
 	}
 
-	return total, nil
+	return total
 }
