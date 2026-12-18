@@ -24,7 +24,7 @@ const DEFAULT_MAX_STATIC_HEIGHT uint = 65536
 // debugging, for example) should derive a custom Config via the chainable
 // setters below.
 var DEFAULT_CONFIG = Config{
-	field:           field.KOALABEAR_16,
+	field:           field.KOALABEAR_24,
 	maxStaticHeight: DEFAULT_MAX_STATIC_HEIGHT,
 	verbose:         false,
 	validation:      true,

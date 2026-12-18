@@ -180,17 +180,21 @@ func inlineBitwiseNot[W Word[W]](b *bytecode.Bitwise[W]) []Bytecode[W] {
 // bitwiseOpName is the short name used in helper module names for a bitwise
 // operation.  SHL/SHR have no entry: both directions are served by a single
 // merged cascade whose name is fixed (see shiftHelperName).
-func bitwiseOpName(op bytecode.Operation) string {
+func bitwiseOpName(op bytecode.Operation) descriptor.RegisterName {
+	var name string
+	//
 	switch op {
 	case bytecode.OP_AND:
-		return "and"
+		name = "and"
 	case bytecode.OP_OR:
-		return "or"
+		name = "or"
 	case bytecode.OP_XOR:
-		return "xor"
+		name = "xor"
 	case bytecode.OP_NOT:
-		return "not"
+		name = "not"
 	default:
 		panic(fmt.Sprintf("unexpected op: %v", op))
 	}
+	//
+	return descriptor.BaseRegisterName(name)
 }

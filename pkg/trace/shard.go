@@ -23,7 +23,7 @@ import (
 
 // Shard describes an immutable set of named modules whose data is organised by
 // columns.
-type Shard[F field.Element[F]] struct {
+type Shard[F any] struct {
 	// Holds the set of modules in this trace.  The index of each module in this
 	// array uniquely identifies it, and is referred to as the "module index".
 	modules []Module[F]
@@ -32,6 +32,15 @@ type Shard[F field.Element[F]] struct {
 // NewShard constructs a new shard from a given set of module traces.
 func NewShard[F field.Element[F]](modules []Module[F]) Shard[F] {
 	return Shard[F]{modules}
+}
+
+// CellCount counts the total number of cells in a given sharx
+func (p Shard[F]) CellCount() (count uint64) {
+	for _, m := range p.modules {
+		count += uint64(m.Height() * m.Width())
+	}
+	//
+	return count
 }
 
 // IsEmpty determines whether or not this shard is completely empty.

@@ -5,7 +5,6 @@ package pcl
 
 import (
 	"fmt"
-	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/source/sexp"
@@ -27,9 +26,8 @@ func (*Const[F]) isExpr() {}
 
 // Lisp renders the constant as a non-negative big-endian integer symbol.
 func (c *Const[F]) Lisp() sexp.SExp {
-	var bi big.Int
 	// Interpret field element bytes as big-endian integer for S-expression printing.
-	return sexp.NewSymbol(bi.SetBytes(c.Val.Bytes()).String())
+	return sexp.NewSymbol(c.Val.BigInt().String())
 }
 
 // Var is a named variable (independent of field type).

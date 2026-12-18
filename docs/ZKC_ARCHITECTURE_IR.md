@@ -78,7 +78,17 @@ function.
 
 ## Register splitting
 
-(to be completed)
+When a wide register is split, each limb keeps the source register's base
+name and gets a limb index. The Gob encoding stores the base name and
+optional limb index separately, so a register with no limb is distinct
+from limb zero.
+
+ZkC binary format 3.0 uses this structured register-name encoding. Recompile
+2.0 binaries from source before using them with this version.
+
+Preflight records mailbox arguments in the execution word's limb layout.
+When producing a trace, it repacks those bits into the target field's limb
+layout, preserving values even when the two layouts split at different bits.
 
 ## Vectorization
 
