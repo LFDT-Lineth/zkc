@@ -201,9 +201,9 @@ func decomposeAll(worklist *BitwidthSet) map[uint]RangeSplit {
 // decompose chooses how to destructure a width n > maxStaticWidth into two halves summing to n
 // The aim is to minimize:
 // - the number of fresh range tables introduced, by reusing existing widths where possible.
-// - the number of add registers introduced. Remember that a register is introduced for up to
-// packedLookups (see --stats) lookupps to different module.
-// -
+// - the number of new registers introduced. Remember that 1 register is introduced by the prover for up to
+// packedLookups (see --stats) lookups to different module.
+// - lookup to non static tables, which creates more cells and raise the trace expansion time.
 func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 	// First: if n even, and n/2 has already been seen, then return (n/2, n/2). This creates 2 lookups to the same module,
 	// so only one register is introduced by the prover. For n <= 2*maxStaticWidth, it creates lookups to static tables,
@@ -211,11 +211,11 @@ func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 	if n%2 == 0 && bitwidths.Visited(n/2) {
 		return n / 2, n / 2
 	}
-	// Second, for n1 <= MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK, if n - n1 has been seen, then return (n1, n - n1).
-	// This creates only 1 lookup to $range_un2. Start by bigger n1 to minimize n2 in order to try to hit a static table
-	// instead of a dynamic one.
+	// Second, for MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK >= n1 >= 1, if n - n1 has been seen, then return (n1, n - n1).
+	// This creates only 1 lookup to $range_u(n-n1). Start by bigger n1 to minimize n2 in order to try to hit a
+	// static table instead of a dynamic one.
 	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK; lo > 0; lo-- {
-		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
+		if bitwidths.Visited(n - lo) {
 			return lo, n - lo
 		}
 	}
@@ -227,8 +227,7 @@ func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 		}
 	}
 	// Lastly, if no decomposition with already existing module is found, it peels off the highest power of two below n,
-	// leaving the (smaller)
-	// remainder as the low half.
+	// leaving the (smaller) remainder as the low half.
 	hi = highestPowerOfTwoBelow(n)
 	lo = n - hi
 	//
