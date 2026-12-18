@@ -1747,6 +1747,22 @@ func Test_ZkcUnit_RangeCheck_07(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/range_check_07", DEFAULT_UNIT_CONFIG)
 }
 
+func Test_ZkcUnit_RangeCheck_08(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/range_check_08", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_RangeCheck_09(t *testing.T) {
+	// The expanded trace of the test is not compatible with GF_8209.
+	config := DEFAULT_UNIT_CONFIG.Fields(
+		field.GOLDILOCKS_32,
+		field.MAMABEAR_32,
+		field.MAMABEAR2_32,
+		field.KOALABEAR_16,
+		field.KOALABEAR_24,
+	)
+	checkZkcUnit(t, "zkc/unit/range_check_09", config)
+}
+
 // ===================================================================
 // Partial call tests
 // ===================================================================

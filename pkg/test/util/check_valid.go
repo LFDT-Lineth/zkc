@@ -21,6 +21,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
+	trace_json "github.com/LFDT-Lineth/zkc/pkg/trace/json"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
@@ -239,16 +240,34 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 		// construct binary file
 		binf = constraints.NewBinaryFile[F, W](p)
 		// decode inputs / outputs
-		inputs, _ = vm.FilterInputs(p, test.data)
-		// generate trace
-		traceOutputs, maybeTr, traceErrors = binf.Trace(inputs, traceCfg)
+		inputs, _    = vm.FilterInputs(p, test.data)
+		traceOutputs map[string]bit.Array
+		tr           trace.LazyTrace[F]
+		traceErrors  []error
 	)
+	if test.expandedTrace != "" {
+		var err error
+
+		tr, err = loadExpandedTrace(test, binf)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		var maybeTrace util.Option[trace.LazyTrace[F]]
+
+		traceOutputs, maybeTrace, traceErrors = binf.Trace(inputs, traceCfg)
+		if maybeTrace.IsEmpty() {
+			failNow(t, traceErrors...)
+		}
+
+		tr = maybeTrace.Unwrap()
+	}
 	// Check whether a trace was actually generated.
-	if maybeTr.IsEmpty() {
+	if tr.Len() == 0 {
 		failNow(t, traceErrors...)
 	}
 	// Check constraints
-	failures, checkErrors := binf.Check(traceCfg, maybeTr.Unwrap())
+	failures, checkErrors := binf.Check(traceCfg, tr)
 	// Fail automatically on any internal error arising during tracing
 	failIfNot[*vm.Failure](t, traceErrors...)
 	failIfNot[*vm.Failure](t, checkErrors...)
@@ -258,37 +277,74 @@ func testConstraintsWithField[F field.Element[F], W vm.Word[W]](t *testing.T, p 
 	traceAccepted := len(checkErrors) == 0 && len(traceErrors) == 0
 	constraintsAccepted := len(failures) == 0
 	// Process what happened versus what was supposed to happen.
+	// A test with an expanded trace does not validate inputs and outputs,
+	// and a rejects test with an expanded trace expects the trace to be valid
 	if test.expected && (!constraintsAccepted || !traceAccepted) {
 		t.Errorf("Trace rejected incorrectly (%s:%d): %v %v %v", test.filename,
 			test.line, failures, traceErrors, checkErrors)
+	} else if !test.expected && test.expandedTrace != "" {
+		if !traceAccepted {
+			t.Errorf("Expanded trace expect a valid trace (%s:%d): %v %v %v", test.filename,
+				test.line, failures, traceErrors, checkErrors)
+		} else if constraintsAccepted {
+			t.Errorf("Expanded trace expect constraints to fail (%s:%d): %v %v",
+				test.filename, test.line, traceErrors, checkErrors)
+		}
 	} else if !test.expected && (traceAccepted || constraintsAccepted) {
 		t.Errorf("Trace accepted incorrectly (%s:%d)", test.filename, test.line)
-	} else if test.expected {
+	} else if test.expected && test.expandedTrace == "" {
 		// Check matching outputs
 		checkMatchingOutputs(t, p, traceOutputs, test)
 	}
-	// Run preflight check (if applicable)
+
 	if len(traceErrors) == 0 {
-		var tr = maybeTr.Unwrap()
-		// Run preflight check
-		if preflight {
+		// Run preflight check (if applicable)
+		if preflight && test.expandedTrace == "" {
 			t.Run("preflight", func(t *testing.T) {
 				runPreFlightTest(t, test, binf, traceCfg, tr, inputs)
 			})
 		}
 		// Run trace inputs check
-		if len(traceErrors) == 0 {
+		if test.expandedTrace == "" {
 			t.Run("trace-inputs", func(t *testing.T) {
 				runTraceInputsTest(t, test, binf, traceCfg, tr, inputs)
 			})
 		}
 		// Run checks on the shape of the trace
-		if len(traceErrors) == 0 {
-			t.Run("trace-shape", func(t *testing.T) {
-				runTraceShapeTests(t, test, binf, traceCfg, tr)
-			})
+		t.Run("trace-shape", func(t *testing.T) {
+			runTraceShapeTests(t, test, binf, traceCfg, tr)
+		})
+	}
+}
+
+func loadExpandedTrace[F field.Element[F], W vm.Word[W]](
+	test TestVector, binf *constraints.BinaryFile[F, W],
+) (trace.LazyTrace[F], error) {
+	expanded, err := trace_json.FromBytes[F]([]byte(test.expandedTrace))
+	if err != nil {
+		return trace.LazyTrace[F]{}, fmt.Errorf("%s:%d: invalid expanded trace: %w", test.filename, test.line, err)
+	} else if len(expanded) == 0 {
+		return trace.LazyTrace[F]{}, fmt.Errorf("%s:%d: expanded trace is empty", test.filename, test.line)
+	}
+
+	aligned, errs := ir.NewTraceBuilder[F]().
+		WithExpansion(false).
+		WithValidation(false).
+		Build(binf.AirConstraints(), expanded)
+	if len(errs) != 0 {
+		return trace.LazyTrace[F]{}, fmt.Errorf("%s:%d: invalid expanded trace: %w",
+			test.filename, test.line, errors.Join(errs...))
+	}
+
+	futures := make([]trace.Future[F], len(aligned))
+	for i, shard := range aligned {
+		shard := shard
+		futures[i] = func() (util.Option[trace.Shard[F]], []error) {
+			return util.Some(shard), nil
 		}
 	}
+
+	return trace.NewLazyTrace(futures...), nil
 }
 
 func runPreFlightTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
@@ -325,30 +381,6 @@ func runPreFlightTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestV
 	checkTracesMatch(t, test, binf.TracingProgram(), sortTrace(preflight.Unwrap()), sortTrace(filteredTrace))
 }
 
-func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
-	binf *constraints.BinaryFile[F, W], traceCfg vm.TraceConfig, tr trace.LazyTrace[F], inputs map[string]bit.Array) {
-	var (
-		tracedInputs, err = binf.TraceInputs(inputs, traceCfg)
-		// Get first shard, since ROMs are replicated across all shards.
-		maybeShard, errs = tr.Get(0)
-	)
-	// Handle errors
-	if err != nil {
-		t.Error(err)
-		return
-	} else if len(errs) != 0 {
-		t.Error(errors.Join(errs...))
-		return
-	}
-	// Restrict shard to ensure fair comparison of just those modules in the
-	// original inputs map.
-	var (
-		filteredShard = constraints.FilterOnInputs(inputs, maybeShard.Unwrap())
-	)
-	// Finally, run the equality check
-	checkShardsMatch(t, test, binf.TracingProgram(), 0, tracedInputs, filteredShard)
-}
-
 // runTraceShapeTests checks properties of the generated trace which the
 // constraints do not: that no function call is duplicated, and that every
 // module is padded as the padding strategy requires.
@@ -380,6 +412,30 @@ func runTraceShapeTests[F field.Element[F], W vm.Word[W]](t *testing.T, test Tes
 	if len(errs) != 0 {
 		t.Errorf("Internal failure (%s:%d) %v", test.filename, test.line, errors.Join(errs...))
 	}
+}
+
+func runTraceInputsTest[F field.Element[F], W vm.Word[W]](t *testing.T, test TestVector,
+	binf *constraints.BinaryFile[F, W], traceCfg vm.TraceConfig, tr trace.LazyTrace[F], inputs map[string]bit.Array) {
+	var (
+		tracedInputs, err = binf.TraceInputs(inputs, traceCfg)
+		// Get first shard, since ROMs are replicated across all shards.
+		maybeShard, errs = tr.Get(0)
+	)
+	// Handle errors
+	if err != nil {
+		t.Error(err)
+		return
+	} else if len(errs) != 0 {
+		t.Error(errors.Join(errs...))
+		return
+	}
+	// Restrict shard to ensure fair comparison of just those modules in the
+	// original inputs map.
+	var (
+		filteredShard = constraints.FilterOnInputs(inputs, maybeShard.Unwrap())
+	)
+	// Finally, run the equality check
+	checkShardsMatch(t, test, binf.TracingProgram(), 0, tracedInputs, filteredShard)
 }
 
 // isPaddedHeight checks whether a module of the given height could have arisen

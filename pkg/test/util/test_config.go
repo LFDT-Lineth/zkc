@@ -162,7 +162,7 @@ func genExecutionTests(t *testing.T, test string, config TestConfig, f field.Con
 	}
 	// Fast mode tests don't consider height or padding strategy.
 	for _, tv := range vecs {
-		if validTestVector(t, prog, tv) {
+		if tv.expandedTrace == "" && validTestVector(t, prog, tv) {
 			var tc = NewTestCase(test, tv, build, prog).
 				FastMode()
 			// Only run fast mode tests for the default height / padding, since
@@ -194,7 +194,12 @@ func genTracingTests(t *testing.T, test string, cfg TestConfig, f field.Config, 
 			var localTests []TestCase
 			// Iterate all vectors
 			for _, vector := range vecs {
-				if validTestVector(t, pU, vector) {
+				// Expanded traces need the field, height, and padding used to create them.
+				if vector.expandedTrace != "" && height != codegen.DEFAULT_MAX_STATIC_HEIGHT {
+					continue
+				}
+
+				if vector.expandedTrace != "" || validTestVector(t, pU, vector) {
 					// Construct base test
 					var tc = NewTestCase(test, vector, build, pU).
 						Constraints().
@@ -203,6 +208,10 @@ func genTracingTests(t *testing.T, test string, cfg TestConfig, f field.Config, 
 					// Only test different padding for default static height.
 					if height == codegen.DEFAULT_MAX_STATIC_HEIGHT {
 						for _, padding := range cfg.paddingStrategies {
+							if vector.expandedTrace != "" && padding.Left != DEFAULT_PADDING.Left {
+								continue
+							}
+
 							localTests = append(localTests, tc.Padding(padding))
 						}
 					} else {
@@ -301,6 +310,16 @@ func readTestsFile(t *testing.T, cfg TestFileConfig, test string) ([]TestVector,
 	for i, line := range lines {
 		// Parse input line as JSON
 		if line != "" && !strings.HasPrefix(line, ";;") {
+			if cfg.expanded {
+				tests = append(tests, TestVector{
+					filename:      filename,
+					line:          uint(i + 1),
+					expected:      cfg.expected,
+					expandedTrace: line,
+				})
+
+				continue
+			}
 			// Read inputs / outputs
 			data, err := zkc_util.ParseJsonInputFile([]byte(line))
 			//
@@ -309,7 +328,12 @@ func readTestsFile(t *testing.T, cfg TestFileConfig, test string) ([]TestVector,
 				continue
 			}
 			//
-			tests = append(tests, TestVector{filename, uint(i + 1), cfg.expected, data})
+			tests = append(tests, TestVector{
+				filename: filename,
+				line:     uint(i + 1),
+				expected: cfg.expected,
+				data:     data,
+			})
 		}
 	}
 	// Success
@@ -338,24 +362,27 @@ type TestFileConfig struct {
 	expected  bool
 	// Indicates extension only suitable for specific field.  If nil, then
 	// suitable for all fields.
-	field *field.Config
+	field    *field.Config
+	expanded bool
 }
 
 // TESTFILE_EXTENSIONS identifies the possible file extensions used for
 // different test inputs.
 var TESTFILE_EXTENSIONS []TestFileConfig = []TestFileConfig{
 	// should all pass
-	{"accepts", true, nil},
-	{"accepts.bz2", true, nil},
-	{"gf_251.accepts", true, &field.GF_251},
-	{"gf_8209.accepts", true, &field.GF_8209},
-	{"koalabear_16.accepts", true, &field.KOALABEAR_16},
-	{"bls12_377.accepts", true, &field.BLS12_377},
+	{"accepts", true, nil, false},
+	{"accepts.bz2", true, nil, false},
+	{"gf_251.accepts", true, &field.GF_251, false},
+	{"gf_8209.accepts", true, &field.GF_8209, false},
+	{"koalabear_16.accepts", true, &field.KOALABEAR_16, false},
+	{"bls12_377.accepts", true, &field.BLS12_377, false},
+	{"expanded.accepts", true, nil, true},
 	// should all fail
-	{"rejects", false, nil},
-	{"rejects.bz2", false, nil},
-	{"gf_251.rejects", false, &field.GF_251},
-	{"gf_8209.rejects", false, &field.GF_8209},
-	{"koalabear_16.rejects", false, &field.KOALABEAR_16},
-	{"bls12_377.rejects", false, &field.BLS12_377},
+	{"rejects", false, nil, false},
+	{"rejects.bz2", false, nil, false},
+	{"gf_251.rejects", false, &field.GF_251, false},
+	{"gf_8209.rejects", false, &field.GF_8209, false},
+	{"koalabear_16.rejects", false, &field.KOALABEAR_16, false},
+	{"bls12_377.rejects", false, &field.BLS12_377, false},
+	{"expanded.rejects", false, nil, true},
 }
