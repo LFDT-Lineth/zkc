@@ -34,28 +34,19 @@ type Type struct {
 	// rangeChecked registers have dedicated checks to enforce their range (i.e.
 	// bounds).
 	rangeChecked bool
-	// splitLimb marks registers produced by register splitting.
-	splitLimb bool
 }
 
 var (
 	// INPUT_REGISTER signals a register used for holding the input values of a
 	// function.
-	INPUT_REGISTER = Type{underlying: register.INPUT_REGISTER, rangeChecked: true}
+	INPUT_REGISTER = Type{register.INPUT_REGISTER, true}
 	// OUTPUT_REGISTER signals a register used for holding the output values of
 	// a function.
-	OUTPUT_REGISTER = Type{underlying: register.OUTPUT_REGISTER, rangeChecked: true}
+	OUTPUT_REGISTER = Type{register.OUTPUT_REGISTER, true}
 	// COMPUTED_REGISTER signals a register whose values are computed from one
 	// (or more) assignments during trace expansion.
-	COMPUTED_REGISTER = Type{underlying: register.COMPUTED_REGISTER, rangeChecked: true}
+	COMPUTED_REGISTER = Type{register.COMPUTED_REGISTER, true}
 )
-
-// AsSplitLimb returns a copy of the type marked as part of a wider register.
-func (p Type) AsSplitLimb() Type {
-	p.splitLimb = true
-	//
-	return p
-}
 
 // WithRangeCheck returns the given type with its checked status updated
 // according to the given flag.  All other aspects of the type remain unchanged.
@@ -200,11 +191,6 @@ func (p Register[W]) IsRangeChecked() bool {
 	return p.kind.rangeChecked
 }
 
-// IsSplitLimb reports whether this register was created by register splitting.
-func (p Register[W]) IsSplitLimb() bool {
-	return p.kind.splitLimb
-}
-
 // IsZeroWidth returns true for zero-width registers. Zero-width registers are registers
 // that carry no data, so apparent reads and writes to a shared placeholder cannot
 // conflict.
@@ -306,10 +292,6 @@ func (p *Register[W]) GobEncode() ([]byte, error) {
 		return nil, err
 	}
 	//
-	if err := gobEncoder.Encode(p.kind.splitLimb); err != nil {
-		return nil, err
-	}
-	//
 	return buffer.Bytes(), nil
 }
 
@@ -339,11 +321,6 @@ func (p *Register[W]) GobDecode(data []byte) error {
 	if err := gobDecoder.Decode(&p.padding); err != nil {
 		return err
 	}
-	// Older register descriptors end after the padding.
-	if buffer.Len() == 0 {
-		p.kind.splitLimb = false
-		return nil
-	}
 	//
-	return gobDecoder.Decode(&p.kind.splitLimb)
+	return nil
 }

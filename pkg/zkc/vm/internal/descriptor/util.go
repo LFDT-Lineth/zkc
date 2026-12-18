@@ -20,8 +20,8 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// HasSignedBit reports whether the targets are wider than the operation
-// and end in a u1 that did not come from register splitting.
+// HasSignedBit reports whether the targets are wider than the
+// operation width and end in a u1
 //
 // Example:
 //
@@ -30,7 +30,7 @@ import (
 // b is the top bit of the unsigned result, not a sign bit.
 //
 // b::w = (v - 1) as u17 with v u16 and b a u1
-// The operation width is 16 and widen to 17 to fit the target width.
+// The operation width is 16 and widens to 17 to fit the target width.
 // b is a sign bit.
 func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], opWidth uint16, targets ...RegisterId) bool {
 	if len(targets) == 0 {
@@ -41,7 +41,7 @@ func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], opWidth uint16, target
 	// Check if the operation is widened to fit the targets
 	isWidened := BitwidthOf(mapping, targets...).Unwrap() > uint(opWidth)
 	//
-	return lastTarget.Bitwidth().UnwrapOr(0) == 1 && isWidened && !lastTarget.IsSplitLimb()
+	return lastTarget.Bitwidth().UnwrapOr(0) == 1 && isWidened
 }
 
 // HasNativeRegisterId checks whether a given set of registers contains at least
@@ -254,8 +254,7 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 	}
 	//
 	var (
-		kind     = r.Kind().AsSplitLimb()
-		limbs    []Register[W]
+		limbs []Register[W]
 		// Split padding value
 		padding = SplitConstant(r.Padding(), maxWidth)
 	)
@@ -271,7 +270,7 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 			ith_padding = padding[i]
 		}
 		// Construct the limb.
-		limbs = append(limbs, bytecode.NewRegister(kind, ith_name, util.Some(ith_width), ith_padding))
+		limbs = append(limbs, bytecode.NewRegister(r.Kind(), ith_name, util.Some(ith_width), ith_padding))
 		//
 		bitwidth -= ith_width
 	}
