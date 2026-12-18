@@ -597,15 +597,19 @@ func Test_ZkcUnit_Basic_140(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/basic/basic_140", DEFAULT_UNIT_CONFIG)
 }
 
-// End of CSUB cases
-
 func Test_ZkcUnit_Basic_141(t *testing.T) {
-	// #2421 split SUB copies the borrow into the top byte of lo instead of computing 0 - borrow
-	checkZkcUnit(t, "zkc/unit/basic/basic_141", DEFAULT_UNIT_CONFIG.Constraints(false))
+	checkZkcUnit(t, "zkc/unit/basic/basic_141", DEFAULT_UNIT_CONFIG)
 }
 
+// End of CSUB cases
+
 func Test_ZkcUnit_Basic_142(t *testing.T) {
-	checkZkcUnit(t, "zkc/unit/basic/basic_142", DEFAULT_UNIT_CONFIG)
+	// #2421 split SUB copies the borrow into the top byte of lo instead of computing 0 - borrow
+	checkZkcUnit(t, "zkc/unit/basic/basic_142", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
+func Test_ZkcUnit_Basic_143(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/basic/basic_143", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================

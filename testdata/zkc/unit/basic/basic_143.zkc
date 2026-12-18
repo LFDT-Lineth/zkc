@@ -1,0 +1,10 @@
+pub input data(addr:u8) -> (word:u9)
+pub output out(addr:u8) -> (word:u9)
+
+// On GF_8209, u9 splits into u8 and u1. The high bit is part of the
+// unsigned result
+fn main() {
+    var x:u9 = data[0]
+    var r:u9 = x - 1
+    out[0] = r
+}

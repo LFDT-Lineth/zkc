@@ -151,8 +151,12 @@ func breakupSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W],
 			util.Cast[uint16](bitwidth))
 		// Split the addition
 		pre = Addition(nmapping, alloc, fakeAdd)
-		// create new subtraction
-		sub = bytecode.NewArith(bytecode.OP_CSUB, insn.Target, []bytecode.RegisterId{tmpReg}, insn.Constant, insn.Bitwidth)
+		// Use the original sources' range, which the temporary's width loses.
+		// CalculateCSubBitwidth includes the sign bit, but the operation width excludes it.
+		opWidth := descriptor.CalculateCSubBitwidth(insn.Source, insn.Constant, insn.Bitwidth, mapping).Unwrap() - 1
+		// create new subtraction with the original operation width
+		sub = bytecode.NewArith(bytecode.OP_CSUB, insn.Target, []bytecode.RegisterId{tmpReg}, insn.Constant,
+			util.Cast[uint16](opWidth))
 	} else {
 		// Determine bitwidth of temporary register
 		bitwidth = descriptor.CalculateAddBitwidth(insn.Source[1:], insn.Constant, mapping).Unwrap()
