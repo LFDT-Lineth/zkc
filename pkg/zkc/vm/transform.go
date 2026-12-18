@@ -301,14 +301,17 @@ func LowerFieldCasts[W word.Word[W]]() Transform[W] {
 // hint followed by arithmetic validation:
 //
 //	Hint{DIV_HINT, q, r, w, x, y}   // prover fills quotient, remainder and range witness
-//	qy = q * y
-//	z0 = x - qy - r          // written into a 0-width register: asserts == 0
-//	z1 = y - r - w - 1       // written into a 0-width register: asserts == 0
+//	qy  = q * y
+//	qyr = qy + r
+//	0   = x - qyr            // written into a 0-width register: asserts x == q*y + r
+//	rw1 = r + w + 1
+//	0   = y - rw1            // written into a 0-width register: asserts y == r + w + 1
+//
+// A constant divisor has a cheaper validation, which computes the range witness
+// rather than taking it as a hint.
 //
 // This is a bytecode-level transform, so it runs before the program is
 // decompiled into a word machine.
-//
-// NOTE: This pass must run before LowerComparisons.
 func LowerDivisions[W word.Word[W]]() Transform[W] {
 	var (
 		transformer = transform.LowerDivisions[W]

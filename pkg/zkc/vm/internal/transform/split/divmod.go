@@ -61,8 +61,9 @@ func DivMod[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.DivMod[W]) []Byt
 // a single (unsplit) value, regardless of its width — like an arithmetic
 // immediate, it never occupies a register.  Its consumers work on the value
 // directly (the intrinsic executors reconstruct full values anyway), so it
-// need not fit the register width; only the multi-limb constant form is
-// forbidden (see Intrinsic.Validate).
+// need not fit the register width.  A value wider than the target machine word
+// is cut into word-sized limbs only once that word is known (see
+// transform.ProgramToProgram).
 func Operand[W word.Word[W]](mapping LimbsMap[W], operand bytecode.Operand[W],
 ) (out bytecode.Operand[W], n uint16) {
 	//

@@ -241,6 +241,14 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 	return lhsBitwidth >= rhsBitwidth
 }
 
+// QuotientBitwidth determines the minimal bitwidth required to hold the
+// quotient of a dividend of the given bitwidth by the given divisor.  This is
+// the dividend's bitwidth for a register divisor, and is narrower for a
+// constant divisor.
+func QuotientBitwidth[W word.Word[W]](bitwidth uint, divisor Operand[W]) uint {
+	return descriptor.CalculateQuotientBitwidth(bitwidth, divisor)
+}
+
 // LimbWidths determines the limb widths which would be determined for a
 // register of the given size, assuming a maximum register width.  Observe that
 // this does not support native registers.  For the resulting array, the least

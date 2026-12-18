@@ -128,6 +128,26 @@ func CalculateCSubBitwidth[W word.Word[W]](sources []RegisterId, constant W, bit
 	return util.Some(1 + max(uint(bitwidth), uint(max(lhs.BitLen(), rhs.BitLen()))))
 }
 
+// CalculateQuotientBitwidth computes the minimal bitwidth required to hold the
+// quotient of a dividend of the given bitwidth by the given divisor.  A
+// quotient never exceeds its dividend, hence this is the dividend's bitwidth
+// for a register divisor.  For a constant divisor c the quotient is at most
+// (2^bitwidth - 1) / c, which is narrower.
+func CalculateQuotientBitwidth[W word.Word[W]](bitwidth uint, divisor bytecode.Operand[W]) uint {
+	if !divisor.IsConstant() {
+		return bitwidth
+	}
+	//
+	util.Assert(divisor.AsConstant().Cmp64(0) != 0, "constant divisor is zero")
+	//
+	var maximum = new(big.Int).Lsh(big.NewInt(1), bitwidth)
+	//
+	maximum.Sub(maximum, big.NewInt(1))
+	maximum.Quo(maximum, divisor.AsConstant().BigInt())
+	//
+	return uint(maximum.BitLen())
+}
+
 // CalculateMulBitwidth computes the minimal bitwidth required to hold the
 // result of the product of the given registers and constant.
 //

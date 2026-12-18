@@ -21,6 +21,7 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // emitWideIntHelper writes the portable uint64-word to big.Int conversion used
@@ -65,7 +66,8 @@ func (g *generator[W]) emitWideIntHelper(c *code) {
 func (g *generator[W]) emitIntrinsic(c *code, fn *descFunction[W], x *bytecode.Intrinsic[W]) error {
 	switch x.Op {
 	case bytecode.DIV_HINT:
-		if len(x.Sources) != 2 || len(x.Targets) != 3 {
+		// The range witness (third target) is optional (see bytecode.Intrinsic).
+		if len(x.Sources) != 2 || (len(x.Targets) != 2 && len(x.Targets) != 3) {
 			return fmt.Errorf("gogen: malformed division hint (%d sources, %d targets)", len(x.Sources), len(x.Targets))
 		}
 
@@ -89,8 +91,8 @@ func (g *generator[W]) emitIntrinsic(c *code, fn *descFunction[W], x *bytecode.I
 	}
 }
 
-// emitDivHint emits DIV_HINT, which sets targets[0] = q, targets[1] = r,
-// targets[2] = w where
+// emitDivHint emits DIV_HINT, which sets targets[0] = q, targets[1] = r and
+// (when it has a third target) targets[2] = w where
 //
 //	q = dividend / divisor,  r = dividend % divisor,  w = divisor - r - 1.
 //
@@ -133,14 +135,20 @@ func (g *generator[W]) emitDivHint(c *code, fn *descFunction[W], x *bytecode.Int
 		// Snapshot quotient/remainder before touching any target register (a
 		// target may alias a source).
 		c.linef("q, r := %s / %s, %s %% %s", dividend.expr, divisor.expr, dividend.expr, divisor.expr)
-		c.linef("w := %s - r - 1", divisor.expr)
 
 		divisorMax := new(big.Int).Sub(divisor.max, big.NewInt(1))
-		for i, op := range []operand{
+		results := []operand{
 			{expr: "q", max: dividend.max},
 			{expr: "r", max: bigMin(dividend.max, divisorMax)},
-			{expr: "w", max: divisorMax},
-		} {
+		}
+		// The range witness is only computed when it has a target.
+		if len(targets) == 3 {
+			c.linef("w := %s - r - 1", divisor.expr)
+
+			results = append(results, operand{expr: "w", max: divisorMax})
+		}
+
+		for i, op := range results {
 			g.storeNamed(c, targets[i], op)
 		}
 	})
@@ -280,7 +288,10 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 		results = []result{
 			{"q", x.Targets[0], widthMax(nX), "a[0] / b[0]"},
 			{"r", x.Targets[1], bigMin(widthMax(nX), divisorMax), "a[0] % b[0]"},
-			{"w", x.Targets[2], divisorMax, "b[0] - r[0] - 1"},
+		}
+		// The range witness is only computed when it has a target.
+		if len(x.Targets) == 3 {
+			results = append(results, result{"w", x.Targets[2], divisorMax, "b[0] - r[0] - 1"})
 		}
 	}
 	// Word counts per result target; also the fits-check widths.
@@ -347,11 +358,9 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 			c.line("x, y := wideInt(a[:]), wideInt(b[:])")
 			c.linef("var %s big.Int", strings.Join(bigs, ", "))
 
-			switch x.Op {
-			case bytecode.WIDE_DIVMOD:
-				c.line("qb.QuoRem(&x, &y, &rb)")
-			default:
-				c.line("qb.QuoRem(&x, &y, &rb)")
+			c.line("qb.QuoRem(&x, &y, &rb)")
+			// Only a division hint with a range witness has a third result.
+			if len(results) == 3 {
 				c.line("wb.Sub(&y, &rb)")
 				c.line("wb.Sub(&wb, big.NewInt(1))")
 			}
@@ -391,12 +400,33 @@ func (g *generator[W]) emitWideDivision(c *code, fn *descFunction[W], x *bytecod
 // Helpers
 // ============================================================================
 
+// intrinsicConstant returns the value of a constant intrinsic operand.  A value
+// wider than the machine word is held as a run of limbs, each as wide as the
+// word's bandwidth, most significant first (see transform.ProgramToProgram).
+func intrinsicConstant[W word.Word[W]](op bytecode.Operand[W]) *big.Int {
+	var (
+		limbs = op.AsConstants()
+		value = new(big.Int).Set(limbs[0].BigInt())
+	)
+	//
+	for _, limb := range limbs[1:] {
+		value.Lsh(value, limb.Bandwidth())
+		value.Or(value, limb.BigInt())
+	}
+	//
+	return value
+}
+
 // assembleIntrinsicOperand reconstructs a hint operand into a single operand
-// expression: register vectors via assembleHintOperand, and (single limb)
-// constants as exact immediates.
+// expression: register vectors via assembleHintOperand, and constants as exact
+// immediates.
 func (g *generator[W]) assembleIntrinsicOperand(fn *descFunction[W], op bytecode.Operand[W]) operand {
 	if op.IsConstant() {
-		return constOperand(op.AsConstant())
+		var value = intrinsicConstant(op)
+		// Wider operands take the multiword path (see emitDivHint).
+		util.Assert(value.BitLen() <= 64, "constant 0x%s wider than 64 bits", value.Text(16))
+		//
+		return exact(value)
 	}
 	//
 	return g.assembleHintOperand(fn, op.AsRegisterVector())
@@ -444,14 +474,14 @@ func (g *generator[W]) assembleHintOperand(fn *descFunction[W], vec bytecode.Reg
 
 // packOperandWords flattens an intrinsic operand into little-endian 64-bit
 // word expressions (plus its total bit width): register vectors via packWords,
-// and (single limb) constants as hex literals.
+// and constants as hex literals.
 func (g *generator[W]) packOperandWords(fn *descFunction[W], op bytecode.Operand[W]) ([]string, uint, error) {
 	if !op.IsConstant() {
 		return g.packWords(fn, op.AsRegisterVector())
 	}
 	//
 	var (
-		value = op.AsConstant().BigInt()
+		value = intrinsicConstant(op)
 		width = uint(max(value.BitLen(), 1))
 		mask  = new(big.Int).SetUint64(math.MaxUint64)
 		words []string
@@ -472,7 +502,7 @@ func (g *generator[W]) packOperandWords(fn *descFunction[W], op bytecode.Operand
 // for a constant.
 func (g *generator[W]) operandWidth(fn *descFunction[W], op bytecode.Operand[W]) uint {
 	if op.IsConstant() {
-		return uint(max(op.AsConstant().BigInt().BitLen(), 1))
+		return uint(max(intrinsicConstant(op).BitLen(), 1))
 	}
 	//
 	return g.vectorWidth(fn, op.AsRegisterVector())

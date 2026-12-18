@@ -249,9 +249,14 @@ func transferDivMod[W Word[W]](pp ProgramPoint, bc *bytecode.DivMod[W], in Bitwi
 	var (
 		next     = pp.Skip(0)
 		bitwidth = env.Register(bc.Dividend).Bitwidth()
+		quotient = bitwidth
 	)
+	// A constant divisor bounds the quotient more tightly than the dividend.
+	if bitwidth.HasValue() {
+		quotient = util.Some(descriptor.CalculateQuotientBitwidth(bitwidth.Unwrap(), bc.Divisor))
+	}
 	//
-	in = in.Assign(bc.Quotient, bitwidth)
+	in = in.Assign(bc.Quotient, quotient)
 	// NOTE: following could be made more precise by taking into account maximum
 	// bitwidth of the divisor.  However, does not seem worth the effort.
 	in = in.Assign(bc.Remainder, bitwidth)
