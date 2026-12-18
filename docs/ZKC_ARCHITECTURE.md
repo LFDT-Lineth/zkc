@@ -16,3 +16,11 @@ finally, a _backend layer_:
 - **[Arithmetization Layer](docs/ZKC_ARCHITECTURE_AIR.md)** — compiles the
   vectorized IR into vanishing constraints, range constraints, and lookup
   arguments that form the final arithmetized circuit.
+
+## Sharded execution
+
+The interpreter and GoGen emit a boot checkpoint at step zero, then tick
+the sharding clock on each entry to the selected pivot function. Only the
+initial entry is a boot event. If `main` is the pivot and the first interval
+is one, both checkpoints occur before the first instruction, so the first
+trace shard has no execution steps.

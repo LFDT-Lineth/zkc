@@ -14,7 +14,6 @@
 package split
 
 import (
-	"fmt"
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -259,13 +258,11 @@ func (p *mulEmitter[W]) cutRegister(limb RegisterId, limbWidth uint, width uint)
 		return pieces
 	}
 	//
-	var (
-		pieces []RegisterId
-		name   = p.alloc.Register(limb).Name()
-	)
+	var pieces []RegisterId
+	//
 	// Name each piece as a limb of the register it is cut from.
-	for i, span := range cutSpans([]uint{limbWidth}, width) {
-		pieces = append(pieces, p.alloc.Allocate(fmt.Sprintf("%s'%d", name, i), util.Some(span.width)))
+	for _, span := range cutSpans([]uint{limbWidth}, width) {
+		pieces = append(pieces, p.alloc.Allocate("m", util.Some(span.width)))
 	}
 	//
 	p.insns = append(p.insns, bytecode.AddVec[W](pieces, []RegisterId{limb}, util.Cast[uint16](limbWidth)))

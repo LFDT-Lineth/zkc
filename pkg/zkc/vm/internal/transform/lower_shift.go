@@ -200,10 +200,10 @@ func newShiftHelperBuilder[W Word[W]](width, amtWidth uint) *shiftHelperBuilder[
 		outShl: bytecode.RegisterId(2),
 		outShr: bytecode.RegisterId(3),
 		base: []Register[W]{
-			descriptor.NewInputRegister("arg1", util.Some(width), padding),
-			descriptor.NewInputRegister("arg2", util.Some(amtWidth), padding),
-			descriptor.NewOutputRegister("out_shl", util.Some(width), padding),
-			descriptor.NewOutputRegister("out_shr", util.Some(width), padding),
+			descriptor.NewInputRegister(descriptor.BaseRegisterName("arg1"), util.Some(width), padding),
+			descriptor.NewInputRegister(descriptor.BaseRegisterName("arg2"), util.Some(amtWidth), padding),
+			descriptor.NewOutputRegister(descriptor.BaseRegisterName("out_shl"), util.Some(width), padding),
+			descriptor.NewOutputRegister(descriptor.BaseRegisterName("out_shr"), util.Some(width), padding),
 		},
 	}
 }
@@ -224,7 +224,7 @@ func (p *shiftHelperBuilder[W]) newComputedWidth(prefix string, width uint) byte
 	var padding W
 
 	id := bytecode.RegisterId(len(p.base))
-	name := fmt.Sprintf("%s%d", prefix, p.nextTmp)
+	name := descriptor.BaseRegisterName(fmt.Sprintf("%s%d", prefix, p.nextTmp))
 	p.base = append(p.base, descriptor.NewComputedRegister(name, util.Some(width), padding))
 	p.nextTmp++
 

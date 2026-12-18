@@ -12,7 +12,6 @@
 package descriptor
 
 import (
-	"fmt"
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -35,6 +34,37 @@ func HasNativeRegister[W word.Word[W]](regs []Register[W]) bool {
 	return array.ContainsMatching(regs, func(reg Register[W]) bool {
 		return reg.IsNative()
 	})
+}
+
+// AreLimbsSorted is useful for determining whether or not the limbs in a given
+// set of registers are ordered correctly.  Specifically, register limbs must be
+// consecutive starting from the most-significant limb (e.g. "x'1, x'0, y" is
+// OK, but "x'0, x'1, y" is not and neither is "x'0, y, x'1").  For now, this
+// does accept e.g. "x'1,x'0,y,x'1,x'0".
+func AreLimbsSorted[W word.Word[W]](limbs []Register[W]) bool {
+	for i, limb := range limbs {
+		var ith = limb.Name()
+		// Check whether terminal split limb
+		if id := ith.Index(); id.HasValue() {
+			var (
+				base = ith.Base()
+				limb = id.Unwrap()
+			)
+			//
+			if limb == 0 {
+				continue
+			} else if i+1 >= len(limbs) {
+				return false
+			} else if ip1 := limbs[i+1].Name(); ip1.Base() != base || ip1.Index().IsEmpty() {
+				return false
+			} else if nlimb := ip1.Index().Unwrap(); limb-1 != nlimb {
+				return false
+			}
+			// Continue
+		}
+	}
+	//
+	return true
 }
 
 // CalculateAddBitwidth computes the minimal bitwidth required to hold the result
@@ -212,32 +242,33 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 		return []Register[W]{r}
 	}
 	// Non-native register can be split, so proceed.
+	var bitwidth = r.Bitwidth().Unwrap()
+	// Special case when register doesn't require splitting.  This is useful
+	// because we want to retain the original register name exactly.
+	if bitwidth <= maxWidth {
+		return []Register[W]{r}
+	}
+	//
 	var (
-		bitwidth = r.Bitwidth().Unwrap()
-		limbs    []Register[W]
+		limbs []Register[W]
 		// Split padding value
 		padding = SplitConstant(r.Padding(), maxWidth)
 	)
-	//
-	for i := 0; bitwidth > 0; i++ {
+	// Proceed with register splitting.
+	for i := uint(0); bitwidth > 0; i++ {
 		var (
 			ith_width   = min(maxWidth, bitwidth)
-			ith_name    = fmt.Sprintf("%s'%d", r.Name(), i)
+			ith_name    = SplitRegisterName(r.Name().String(), i)
 			ith_padding W
 		)
 		// Update padding (if applicable)
-		if i < len(padding) {
+		if i < uint(len(padding)) {
 			ith_padding = padding[i]
 		}
 		// construct limt
 		limbs = append(limbs, bytecode.NewRegister(r.Kind(), ith_name, util.Some(ith_width), ith_padding))
 		//
 		bitwidth -= ith_width
-	}
-	// Special case when register doesn't require splitting.  This is useful
-	// because we want to retain the original register name exactly.
-	if len(limbs) <= 1 {
-		return []Register[W]{r}
 	}
 	//
 	return limbs

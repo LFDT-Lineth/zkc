@@ -42,7 +42,7 @@ const RANGE_MODULE_PREFIX = transform.RANGE_MODULE_PREFIX
 
 // RANGE_VALUE_NAME is the name of the column of a range module holding the
 // values in range, which is the recipient of range-proof lookups.
-const RANGE_VALUE_NAME = transform.RANGE_VALUE_NAME
+var RANGE_VALUE_NAME = transform.RANGE_VALUE_NAME
 
 // RangeSplit records how a width too wide for a static range table is
 // destructured into a low half and a high half (see RangeSplits).

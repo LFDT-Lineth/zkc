@@ -429,12 +429,17 @@ func Apply[S any](items []S, fn func(uint, S)) {
 }
 
 // Map an array from one type to another using a given mapping (or projection)
-// function.
+// function.  Observe that nil is preserved: mapping a nil array yields nil,
+// whilst mapping an empty (but non-nil) array yields an empty (non-nil) array.
 func Map[S, T any](items []S, mapping func(uint, S) T) []T {
-	nitems := make([]T, len(items))
+	var nitems []T
 	//
-	for i, t := range items {
-		nitems[i] = mapping(uint(i), t)
+	if items != nil {
+		nitems = make([]T, len(items))
+		//
+		for i, t := range items {
+			nitems[i] = mapping(uint(i), t)
+		}
 	}
 	//
 	return nitems

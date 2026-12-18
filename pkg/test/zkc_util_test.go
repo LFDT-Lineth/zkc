@@ -186,6 +186,10 @@ func Test_ZkcUtil_Global_02(t *testing.T) {
 	checkZkcUtil(t, "zkc/util/global_02", DEFAULT_UTIL_CONFIG)
 }
 
+func Test_ZkcUtil_Global_03(t *testing.T) {
+	checkZkcUtil(t, "zkc/util/global_03", DEFAULT_UTIL_CONFIG)
+}
+
 // ===================================================================
 // Sharding Tests
 // ===================================================================

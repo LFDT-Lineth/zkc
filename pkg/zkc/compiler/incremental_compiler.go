@@ -135,7 +135,7 @@ func (p *IncrementalCompiler) ProgramFor(filename string) (ast.Program, source.M
 // empty program.
 func NewIncrementalCompiler() *IncrementalCompiler {
 	return &IncrementalCompiler{
-		field:           field.KOALABEAR_16,
+		field:           field.KOALABEAR_24,
 		maxStaticHeight: codegen.DEFAULT_MAX_STATIC_HEIGHT,
 		files:           make(map[string]sourceFile),
 		programs:        make(map[string]*program),

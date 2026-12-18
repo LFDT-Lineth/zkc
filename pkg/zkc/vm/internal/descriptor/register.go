@@ -67,19 +67,19 @@ type RegisterMap[W word.Word[W]] = bytecode.RegisterMap[W]
 type Register[W word.Word[W]] = bytecode.Register[W]
 
 // NewInputRegister constructs a new input register descriptor.
-func NewInputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewInputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	var checked = bitwidth.HasValue()
 	return bytecode.NewRegister(bytecode.INPUT_REGISTER.WithRangeCheck(checked), name, bitwidth, padding)
 }
 
 // NewOutputRegister constructs a new output register descriptor.
-func NewOutputRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewOutputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	var checked = bitwidth.HasValue()
 	return bytecode.NewRegister(bytecode.OUTPUT_REGISTER.WithRangeCheck(checked), name, bitwidth, padding)
 }
 
 // NewComputedRegister constructs a new computed (i.e. internal) register descriptor.
-func NewComputedRegister[W word.Word[W]](name string, bitwidth util.Option[uint], padding W) Register[W] {
+func NewComputedRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
 	var checked = bitwidth.HasValue()
 	return bytecode.NewRegister(bytecode.COMPUTED_REGISTER.WithRangeCheck(checked), name, bitwidth, padding)
 }

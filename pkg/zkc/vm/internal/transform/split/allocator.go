@@ -42,7 +42,7 @@ type Allocator[W word.Word[W]] interface {
 	// AllocateNamed allocates a fresh (computed) register of the given width
 	// bearing exactly the given name.  The caller is responsible for ensuring
 	// the name is unique within the target module.
-	AllocateNamed(name string, width util.Option[uint]) RegisterId
+	AllocateNamed(name descriptor.RegisterName, width util.Option[uint]) RegisterId
 	// ZeroRegister returns an id for a so-called "zero" register.  That is, a
 	// register which always holds zero.
 	ZeroRegister() RegisterId
@@ -85,7 +85,7 @@ func (p *registerAllocator[W]) Allocate(prefix string, width util.Option[uint]) 
 		// Determine index for new register
 		index = uint(len(p.registers))
 		// Determine unique name for new register
-		name = fmt.Sprintf("%s$%d", prefix, index)
+		name = descriptor.BaseRegisterName(fmt.Sprintf("%s$%d", prefix, index))
 		// Default padding (for now)
 		zero W
 	)
@@ -104,7 +104,7 @@ func (p *registerAllocator[W]) Allocate(prefix string, width util.Option[uint]) 
 }
 
 // AllocateNamed implementation for the RegisterAllocator interface
-func (p *registerAllocator[W]) AllocateNamed(name string, width util.Option[uint]) RegisterId {
+func (p *registerAllocator[W]) AllocateNamed(name descriptor.RegisterName, width util.Option[uint]) RegisterId {
 	var (
 		index = uint(len(p.registers))
 		zero  W
@@ -117,7 +117,7 @@ func (p *registerAllocator[W]) AllocateNamed(name string, width util.Option[uint
 	return util.Cast[RegisterId](index)
 }
 
-func (p *registerAllocator[W]) HasRegister(name string) util.Option[RegisterId] {
+func (p *registerAllocator[W]) HasRegister(name descriptor.RegisterName) util.Option[RegisterId] {
 	for i, r := range p.registers {
 		if r.Name() == name {
 			return util.Some(util.Cast[RegisterId](uint(i)))
@@ -147,5 +147,5 @@ func (p *registerAllocator[W]) ZeroRegister() RegisterId {
 		}
 	}
 	// Allocate a new register.
-	return p.AllocateNamed("$cst_0", util.Some[uint](0))
+	return p.AllocateNamed(descriptor.BaseRegisterName("$cst_0"), util.Some[uint](0))
 }

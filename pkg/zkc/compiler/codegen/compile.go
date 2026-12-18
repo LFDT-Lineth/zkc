@@ -231,17 +231,19 @@ func (p *Compiler) compileFunction(id uint, mapping []uint, program []Declaratio
 	for _, v := range fn.Variables {
 		//
 		flatten(v.DataType, v.Name, p.env, func(name string, bitwidth uint) {
-			var reg vm.Register[vm.Uint]
-			// Normalise variable name to avoid clashes
-			name = normaliseVariableName(name, visited)
+			var (
+				reg vm.Register[vm.Uint]
+				// Normalise variable name to avoid clashes
+				regName = normaliseVariableName(name, visited)
+			)
 			//
 			switch v.Kind {
 			case variable.PARAMETER:
-				reg = vm.NewInputRegister(name, bitwidthOf(bitwidth), padding)
+				reg = vm.NewInputRegister(regName, bitwidthOf(bitwidth), padding)
 			case variable.RETURN:
-				reg = vm.NewOutputRegister(name, bitwidthOf(bitwidth), padding)
+				reg = vm.NewOutputRegister(regName, bitwidthOf(bitwidth), padding)
 			case variable.LOCAL:
-				reg = vm.NewComputedRegister(name, bitwidthOf(bitwidth), padding)
+				reg = vm.NewComputedRegister(regName, bitwidthOf(bitwidth), padding)
 			default:
 				panic(fmt.Sprintf("unexpected variable kind %d", v.Kind))
 			}
@@ -358,28 +360,28 @@ func toMemoryRegisters[W vm.Word[W]](address []VariableDescriptor, datas []Varia
 	// Flatten address lines
 	for _, v := range address {
 		flatten(v.DataType, v.Name, env, func(name string, bitwidth uint) {
-			registers = append(registers, vm.NewInputRegister(name, bitwidthOf(bitwidth), padding))
+			registers = append(registers, vm.NewInputRegister(vm.BaseRegisterName(name), bitwidthOf(bitwidth), padding))
 		})
 	}
 	// Flatten data lines
 	for _, v := range datas {
 		flatten(v.DataType, v.Name, env, func(name string, bitwidth uint) {
-			registers = append(registers, vm.NewOutputRegister(name, bitwidthOf(bitwidth), padding))
+			registers = append(registers, vm.NewOutputRegister(vm.BaseRegisterName(name), bitwidthOf(bitwidth), padding))
 		})
 	}
 	//
 	return registers
 }
 
-func normaliseVariableName(name string, mapping map[string]uint) string {
+func normaliseVariableName(name string, mapping map[string]uint) vm.RegisterName {
 	if c, ok := mapping[name]; ok {
 		mapping[name] = c + 1
-		return fmt.Sprintf("%s$%d", name, c)
+		name = fmt.Sprintf("%s$%d", name, c)
+	} else {
+		mapping[name] = 1
 	}
 	//
-	mapping[name] = 1
-	//
-	return name
+	return vm.BaseRegisterName(name)
 }
 
 func bitwidthOf(bitwidth uint) util.Option[uint] {

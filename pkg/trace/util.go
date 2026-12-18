@@ -16,9 +16,25 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	"github.com/LFDT-Lineth/zkc/pkg/util/word"
 )
+
+// Convert a column of data holding words of a given bitwidth into an alternate
+// word representation.  Observe that the bitwidth of the column data may exceed
+// the given bitwidth but, if so, it is expected that every value within that
+// column still fits the requested bitwidth parameter.
+func Convert[W1 word.Word[W1], W2 word.Word[W2]](data array.Array[W1], bitwidth uint) array.MutArray[W2] {
+	var column = array.Alloc[W2](bitwidth)
+	//
+	for row := range data.Len() {
+		column = column.Append(word.Convert[W1, W2](data.Get(row)))
+	}
+	//
+	return column
+}
 
 // FilterShard restricts a given trace to ensure that only modules for which
 // the given predicate holds are retained.
@@ -67,4 +83,22 @@ func MapShard[F field.Element[F]](shard Shard[F], f func(uint, uint, array.Array
 	}
 	//
 	return NewShard(modules)
+}
+
+// Collect forces every shard of a lazy trace and combines them into a single
+// (static) trace.
+func Collect[F field.Element[F]](tr LazyTrace[F]) (util.Option[Trace[F]], []error) {
+	var (
+		shards = make([]Shard[F], tr.Len())
+		// Collect all shards into the array
+		errors = tr.Apply(func(id uint, shard Shard[F]) {
+			shards[id] = shard
+		})
+	)
+	//
+	if len(errors) != 0 {
+		return util.None[Trace[F]](), errors
+	}
+	//
+	return util.Some(Trace[F](shards)), nil
 }
