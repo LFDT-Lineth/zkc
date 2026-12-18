@@ -143,9 +143,11 @@ func checkpointWithGogen[W vm.Word[W]](program vm.Program[W], input map[string]b
 		binary       vm.GoGenBinary
 		err          error
 		nCheckPoints uint
+		gogenConfig  = vm.DEFAULT_GOGEN_CONFIG.
+				WithSharding(util.Some(cp.ShardingStrategy))
 	)
 	// Compile program into gogen executable.
-	binary, err = executor.Compile(program, vm.DEFAULT_GOGEN_CONFIG.WithCheckPointing(cp.ShardingStrategy))
+	binary, err = executor.Compile(program, gogenConfig)
 	// Check for errors
 	if err != nil {
 		return nil, false, []error{err}

@@ -879,7 +879,7 @@ func init() {
 	compileCmd.Flags().Bool("air", false, "Output Arithmetic Intermediate Representation (AIR)")
 	compileCmd.Flags().Bool("metadata", false, "Output embedded metadata")
 	compileCmd.Flags().Bool("stats", false, "Output summary statistics")
-	compileCmd.Flags().Bool("fast", false, "Fast-mode execution (no tracing, no constraints)")
+	compileCmd.Flags().BoolP("fast", "f", false, "Fast-mode execution (no tracing, no constraints)")
 	compileCmd.Flags().Bool("show-skips", true, "Show skip arrows explicitly")
 	compileCmd.Flags().String("order", "total",
 		"module ordering for --stats (name|total|complexity|lookups)")
