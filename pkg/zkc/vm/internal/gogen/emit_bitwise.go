@@ -18,25 +18,18 @@ import (
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // emitBitwise emits the single-target bitwise ops: and/or/xor (executeAnd/Or/
 // Xor), not (executeNot) and shifts (executeShl/Shr).  AND/OR/XOR/SHR map to
 // the plain Go operators; NOT and SHL additionally mask to the operation bit
-// width (word.Not / word.Shl).  Wide (two-limb) operands compute lane-wise,
-// with runtime shifts going through the shl128/shr128 helpers.  The result is
-// then stored with the usual width check.
-func (g *generator) emitBitwise(c *code, fn *descFunction, x *bytecode.Bitwise[word.Uint]) error {
-	target, err := g.limbOf(fn, x.Target)
-	if err != nil {
-		return err
-	}
-
-	lhs, err := g.registerOperand(fn, x.Left)
-	if err != nil {
-		return err
-	}
+// width (word.Not / word.Shl).  The result is then stored with the usual width
+// check.  Every operand is a single uint64, but the bit width of a SHL can
+// exceed 64 bits (up to the bandwidth of the machine word): such a shift
+// computes a lo/hi pair through the shl128 helper.
+func (g *generator[W]) emitBitwise(c *code, fn *descFunction[W], x *bytecode.Bitwise[W]) error {
+	target := g.limbOf(fn, x.Target)
+	lhs := g.registerOperand(fn, x.Left)
 
 	// NOT is unary (its operand is duplicated across Left and Right); the rest
 	// read a right operand, which is a constant for the ANDC/ORC/XORC forms.
@@ -44,19 +37,21 @@ func (g *generator) emitBitwise(c *code, fn *descFunction, x *bytecode.Bitwise[w
 
 	if x.Op != bytecode.OP_NOT {
 		if x.Right.IsConstant() {
-			rhs, err = constOperand(x.Right.AsConstant())
+			rhs = constOperand(x.Right.AsConstant())
 		} else {
-			rhs, err = g.registerOperand(fn, x.Right.AsRegister())
-		}
-		//
-		if err != nil {
-			return err
+			rhs = g.registerOperand(fn, x.Right.AsRegister())
 		}
 	}
 
 	bitwidth := uint(x.Bitwidth)
-	if bitwidth > 128 && (x.Op == bytecode.OP_NOT || x.Op == bytecode.OP_SHL) {
-		return fmt.Errorf("gogen: %s with bit width u%d unsupported (exceeds 128 bits)", bitwiseName(x.Op), bitwidth)
+
+	switch {
+	case x.Op == bytecode.OP_NOT && bitwidth > 64:
+		// Register splitting complements limb-wise (see split.Bitwise).
+		return fmt.Errorf("gogen: %s with bit width u%d unsupported (exceeds 64 bits)", bitwiseName(x.Op), bitwidth)
+	case x.Op == bytecode.OP_SHL && bitwidth > maxBandwidth:
+		return fmt.Errorf("gogen: %s with bit width u%d unsupported (exceeds %d bits)",
+			bitwiseName(x.Op), bitwidth, maxBandwidth)
 	}
 
 	var val operand
@@ -64,25 +59,12 @@ func (g *generator) emitBitwise(c *code, fn *descFunction, x *bytecode.Bitwise[w
 	switch x.Op {
 	case bytecode.OP_AND:
 		val = operand{expr: fmt.Sprintf("%s & %s", lhs.expr, rhs.expr), max: bigMin(lhs.max, rhs.max)}
-		if lhs.wide() && rhs.wide() {
-			val.hi = fmt.Sprintf("%s & %s", lhs.hi, rhs.hi)
-		}
 	case bytecode.OP_OR:
-		val = wideLanes(lhs, rhs, "|", orMax(lhs.max, rhs.max))
+		val = operand{expr: fmt.Sprintf("%s | %s", lhs.expr, rhs.expr), max: orMax(lhs.max, rhs.max)}
 	case bytecode.OP_XOR:
-		val = wideLanes(lhs, rhs, "^", orMax(lhs.max, rhs.max))
+		val = operand{expr: fmt.Sprintf("%s ^ %s", lhs.expr, rhs.expr), max: orMax(lhs.max, rhs.max)}
 	case bytecode.OP_NOT:
-		// (^x) mod 2^bw: bits of x above bw are dropped by the mask; bits of a
-		// narrow x in 64..bw-1 are zero and flip to one.
-		if bitwidth <= 64 {
-			val = operand{expr: maskExpr(fmt.Sprintf("^%s", lhs.expr), bitwidth), max: widthMax(bitwidth)}
-		} else {
-			val = operand{
-				expr: fmt.Sprintf("^%s", lhs.expr),
-				hi:   maskExpr(fmt.Sprintf("^%s", lhs.hiOr0()), bitwidth-64),
-				max:  widthMax(bitwidth),
-			}
-		}
+		val = operand{expr: maskExpr(fmt.Sprintf("^%s", lhs.expr), bitwidth), max: widthMax(bitwidth)}
 	case bytecode.OP_SHL:
 		// (x << n) mod 2^bw.  For bw ≤ 64 only the low limb can contribute
 		// (result bit j < 64 comes from x bit j-n, also below 64); Go's
@@ -94,25 +76,20 @@ func (g *generator) emitBitwise(c *code, fn *descFunction, x *bytecode.Bitwise[w
 
 		g.useHelper(helperShl128)
 
-		return g.pairCall(c, "shl128", lhs, rhs, target, func(lo, hi string) operand {
-			return operand{expr: lo, hi: maskExpr(hi, bitwidth-64), max: widthMax(bitwidth)}
+		g.pairCall(c, "shl128", lhs, rhs, target, func(lo, hi string) (string, string, *big.Int) {
+			return lo, maskExpr(hi, bitwidth-64), widthMax(bitwidth)
 		})
+
+		return nil
 	case bytecode.OP_SHR:
-		if !lhs.wide() {
-			val = operand{expr: fmt.Sprintf("%s >> %s", lhs.expr, rhs.expr), max: lhs.max}
-			break
-		}
-
-		g.useHelper(helperShr128)
-
-		return g.pairCall(c, "shr128", lhs, rhs, target, func(lo, hi string) operand {
-			return operand{expr: lo, hi: hi, max: lhs.max}
-		})
+		val = operand{expr: fmt.Sprintf("%s >> %s", lhs.expr, rhs.expr), max: lhs.max}
 	default:
 		return fmt.Errorf("gogen: unsupported bitwise operation (%d)", x.Op)
 	}
 
-	return g.storeValue(c, storeView{single: &target, total: target.width}, val)
+	g.storeValue(c, storeView{single: &target, total: target.width}, val)
+
+	return nil
 }
 
 // bitwiseName names a bitwise operation for error messages (Operation.Prefix
@@ -130,35 +107,20 @@ func bitwiseName(op bytecode.Operation) string {
 	}
 }
 
-// wideLanes builds a lane-wise OR/XOR over possibly-wide operands.
-func wideLanes(lhs, rhs operand, op string, bound *big.Int) operand {
-	val := operand{expr: fmt.Sprintf("%s %s %s", lhs.expr, op, rhs.expr), max: bound}
-
-	switch {
-	case lhs.wide() && rhs.wide():
-		val.hi = fmt.Sprintf("%s %s %s", lhs.hi, op, rhs.hi)
-	case lhs.wide():
-		val.hi = lhs.hi
-	case rhs.wide():
-		val.hi = rhs.hi
-	}
-
-	return val
-}
-
-// pairCall binds a two-result helper call (shl128/shr128) to block-scoped
-// locals and stores the shaped result; the block keeps the temporaries from
-// colliding across instructions.
-func (g *generator) pairCall(c *code, helper string, lhs, rhs operand, target limb,
-	shape func(lo, hi string) operand) error {
-	var inner error
-
+// pairCall binds a two-result helper call (shl128) to block-scoped locals and
+// stores the shaped result (a lo/hi pair plus its bound); the block keeps the
+// temporaries from colliding across instructions.  The left operand is a
+// single uint64 and, hence, its high limb is zero.
+func (g *generator[W]) pairCall(c *code, helper string, lhs, rhs operand, target limb,
+	shape func(lo, hi string) (string, string, *big.Int)) {
 	c.block(func() {
-		c.linef("tlo, thi := %s(%s, %s, %s)", helper, lhs.expr, lhs.hiOr0(), rhs.expr)
-		inner = g.storeValue(c, storeView{single: &target, total: target.width}, shape("tlo", "thi"))
-	})
+		c.linef("tlo, thi := %s(%s, 0, %s)", helper, lhs.expr, rhs.expr)
 
-	return inner
+		lo, hi, bound := shape("tlo", "thi")
+		// Route through lo/hi locals so storePair's checks apply.
+		c.linef("lo, hi := %s, %s", lo, hi)
+		g.storePair(c, storeView{single: &target, total: target.width}, bound)
+	})
 }
 
 // maskExpr masks expr to the low bitwidth bits, mirroring word.mask64: a width
@@ -192,9 +154,8 @@ func orMax(a, b *big.Int) *big.Int {
 
 // emitShiftHelpers writes the variable-shift helpers actually referenced by
 // the generated program.
-func (g *generator) emitShiftHelpers(c *code) {
+func (g *generator[W]) emitShiftHelpers(c *code) {
 	var usesShiftHelper = g.usesHelper(helperShl128) ||
-		g.usesHelper(helperShr128) ||
 		g.usesHelper(helperWideShl) ||
 		g.usesHelper(helperWideShr)
 	//
@@ -219,33 +180,18 @@ func (g *generator) emitShiftHelpers(c *code) {
 			c.line("")
 		}
 
-		if g.usesHelper(helperShr128) {
-			c.line("func shr128(lo, hi, n uint64) (uint64, uint64) {")
-			c.line("switch {")
-			c.line("case n >= 128:")
-			c.line("return 0, 0")
-			c.line("case n >= 64:")
-			c.line("return hi >> (n - 64), 0")
-			c.line("case n == 0:")
-			c.line("return lo, hi")
-			c.line("default:")
-			c.line("return lo>>n | hi<<(64-n), hi >> n")
-			c.line("}")
-			c.line("}")
-			c.line("")
-		}
-
 		if g.usesHelper(helperWideShl) {
 			c.line("// wideShl shifts little-endian words into a zeroed destination.")
 			c.line("func wideShl(dst, src []uint64, n uint64) {")
-			c.line("word, shift := int(n/64), n%64")
+			c.line("word, shift := n/64, n%64")
+			c.line("dstLen := uint64(len(dst))")
 			c.line("for i, v := range src {")
-			c.line("j := i + word")
-			c.line("if j >= len(dst) {")
+			c.line("j := uint64(i) + word")
+			c.line("if j >= dstLen {")
 			c.line("break")
 			c.line("}")
 			c.line("dst[j] |= v << shift")
-			c.line("if shift != 0 && j+1 < len(dst) {")
+			c.line("if shift != 0 && j+1 < dstLen {")
 			c.line("dst[j+1] |= v >> (64 - shift)")
 			c.line("}")
 			c.line("}")
@@ -256,14 +202,15 @@ func (g *generator) emitShiftHelpers(c *code) {
 		if g.usesHelper(helperWideShr) {
 			c.line("// wideShr shifts little-endian words into a zeroed destination.")
 			c.line("func wideShr(dst, src []uint64, n uint64) {")
-			c.line("word, shift := int(n/64), n%64")
+			c.line("word, shift := n/64, n%64")
+			c.line("srcLen := uint64(len(src))")
 			c.line("for j := range dst {")
-			c.line("i := j + word")
-			c.line("if i >= len(src) {")
+			c.line("i := uint64(j) + word")
+			c.line("if i >= srcLen {")
 			c.line("break")
 			c.line("}")
 			c.line("dst[j] = src[i] >> shift")
-			c.line("if shift != 0 && i+1 < len(src) {")
+			c.line("if shift != 0 && i+1 < srcLen {")
 			c.line("dst[j] |= src[i+1] << (64 - shift)")
 			c.line("}")
 			c.line("}")

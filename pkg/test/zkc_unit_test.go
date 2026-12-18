@@ -18,6 +18,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	test_util "github.com/LFDT-Lineth/zkc/pkg/test/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
 )
 
@@ -1059,6 +1060,42 @@ func Test_ZkcUnit_Shift_14(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/shift_14", DEFAULT_UNIT_CONFIG)
 }
 
+// shr into a target narrower than the value being shifted (with and without overflow)
+func Test_ZkcUnit_Shift_15(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/shift_15", DEFAULT_UNIT_CONFIG)
+}
+
+// shl into a target narrower than the value being shifted (with overflow)
+func Test_ZkcUnit_Shift_16(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/shift_16", DEFAULT_UNIT_CONFIG)
+}
+
+// shl into a target wider than the value being shifted
+func Test_ZkcUnit_Shift_17(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/shift_17", DEFAULT_UNIT_CONFIG)
+}
+
+// shl whose width exceeds that of every operand (with overflow)
+func Test_ZkcUnit_Shift_18(t *testing.T) {
+	// #2242 "calls to functions with multiple returns can hide overflows".
+	checkZkcUnit(t, "zkc/unit/shift_18", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
+// shl whose width (u128) exceeds that of every operand (u64/u8) and the 64-bit
+// register width, while still fitting within Uint128's bandwidth
+func Test_ZkcUnit_Shift_19(t *testing.T) {
+	// As for shift_18, tracing-mode execution only catches overflow into the
+	// limb immediately above the target; hence only fast-mode execution is tested.
+	checkZkcUnit(t, "zkc/unit/shift_19", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
+// shl whose width (u96) exceeds that of every operand (u64/u8) and the 64-bit
+// register width, while lying strictly below Uint128's bandwidth
+func Test_ZkcUnit_Shift_20(t *testing.T) {
+	// As for shift_18, only fast-mode execution is tested.
+	checkZkcUnit(t, "zkc/unit/shift_20", DEFAULT_UNIT_CONFIG.Constraints(false))
+}
+
 // ===================================================================
 // [#Native] Tests
 // ===================================================================
@@ -1751,6 +1788,69 @@ func Test_ZkcUnit_PartialCall_04(t *testing.T) {
 // This test perform a partial static call res, _ = static(x)
 func Test_ZkcUnit_PartialCall_05(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/partial_call_05", DEFAULT_UNIT_CONFIG)
+}
+
+// ===================================================================
+// MUL / MULMOD check Tests
+// ===================================================================
+// u256 * u256
+func Test_ZkcUnit_Mul_01(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_01", DEFAULT_UNIT_CONFIG)
+}
+
+// u384 * u384.  GF_8209 is excluded since this cannot be split within its
+// bandwidth (13 bits) using carries of at most its register width (8 bits).
+// see https://github.com/LFDT-Lineth/zkc/issues/2407
+func Test_ZkcUnit_Mul_02(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_02", DEFAULT_UNIT_CONFIG.Fields(
+		field.GOLDILOCKS_32, field.MAMABEAR_32, field.KOALABEAR_16, field.KOALABEAR_24))
+}
+
+// u13 * u13 (not split on the larger fields)
+func Test_ZkcUnit_Mul_03(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_03", DEFAULT_UNIT_CONFIG)
+}
+
+// constant * u256 * u256
+func Test_ZkcUnit_Mul_04(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_04", DEFAULT_UNIT_CONFIG)
+}
+
+// u256 * u256 * u256
+func Test_ZkcUnit_Mul_05(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_05", DEFAULT_UNIT_CONFIG)
+}
+
+// small constant * u256 * u256
+func Test_ZkcUnit_Mul_06(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_06", DEFAULT_UNIT_CONFIG)
+}
+
+// constant * u13 * u13 (not split on the larger fields)
+func Test_ZkcUnit_Mul_07(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_07", DEFAULT_UNIT_CONFIG)
+}
+
+// constant * u14 * u14 (registers not split on KoalaBear, but the constant
+// makes the multiplication exceed the bandwidth)
+func Test_ZkcUnit_Mul_08(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_08", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Mul_09(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_09", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Mul_10(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_10", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Mul_11(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_11", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_Mul_12(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_12", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================

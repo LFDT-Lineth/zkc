@@ -18,6 +18,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	"github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/transform/split"
@@ -38,11 +39,13 @@ func SplitRegisters[W Word[W]](target field.Config, program descriptor.Program[W
 		mods = program.Modules()
 		//
 		out = make([]descriptor.Module[W], len(mods))
+		// widest register which a static range table can check
+		staticWidth = math.FloorLog2(program.MaxStaticHeight())
 	)
 	//
 	for i, ith := range mods {
 		// construct limbs map for this module
-		mapping := split.NewLimbsMap(target, program.Field(), ith)
+		mapping := split.NewLimbsMap(target, program.Field(), staticWidth, ith)
 		// split the module
 		out[i] = splitModule(mapping, mods, ith)
 	}
@@ -192,9 +195,10 @@ func splitBytecode[W Word[W]](limbsMap split.LimbsMap[W], mods []descriptor.Modu
 			// operands stay a single (unsplit) value, like arithmetic
 			// immediates (see split.Operand).
 			return []Bytecode[W]{&bytecode.Intrinsic[W]{
-				Op:      c.Op,
-				Targets: splitRegisterVectors(limbsMap, c.Targets),
-				Sources: splitOperandVectors(limbsMap, c.Sources),
+				Op:       c.Op,
+				Targets:  splitRegisterVectors(limbsMap, c.Targets),
+				Sources:  splitOperandVectors(limbsMap, c.Sources),
+				Bitwidth: c.Bitwidth,
 			}}
 		case *bytecode.Jmp[W]:
 			return []Bytecode[W]{c}

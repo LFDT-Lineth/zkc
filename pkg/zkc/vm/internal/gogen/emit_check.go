@@ -17,7 +17,6 @@ import (
 	"fmt"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // Runtime failures (width-check violations, underflow, division by zero, FAIL)
@@ -27,10 +26,9 @@ import (
 
 // checkWidth enforces a store of `op` into a width-w register, unless the
 // bound proves the check dead (omitted entirely) or the exact value proves it
-// always fires (unconditional failure).  Wide (lo/hi pair) values and wide
-// targets check the relevant limbs.
-func (g *generator) checkWidth(c *code, op operand, w uint) {
-	if w >= 128 || fits(op.max, w) {
+// always fires (unconditional failure).
+func (g *generator[W]) checkWidth(c *code, op operand, w uint) {
+	if w >= 64 || fits(op.max, w) {
 		return // the value provably fits the target
 	}
 
@@ -41,22 +39,7 @@ func (g *generator) checkWidth(c *code, op operand, w uint) {
 		return
 	}
 
-	switch {
-	case !op.wide():
-		// A narrow value always fits a 64-bit-or-wider target.
-		if w >= 64 {
-			return
-		}
-
-		c.linef("if %s >= 1<<%d {", op.expr, w)
-	case w > 64:
-		c.linef("if %s >= 1<<%d {", op.hi, w-64)
-	case w == 64:
-		c.linef("if %s != 0 {", op.hi)
-	default:
-		c.linef("if %s != 0 || %s >= 1<<%d {", op.hi, op.expr, w)
-	}
-
+	c.linef("if %s >= 1<<%d {", op.expr, w)
 	c.linef("fail(%q)", msg)
 	c.line("}")
 }
@@ -66,12 +49,8 @@ func (g *generator) checkWidth(c *code, op operand, w uint) {
 // Like store checks, the check is elided when the bound analysis proves it
 // dead; when it survives, flow past it proves the value fits, so the target's
 // interval is refined to the checked width.
-func (g *generator) emitCheckCast(c *code, fn *descFunction, x *bytecode.CheckCast[word.Uint]) error {
-	op, err := g.registerOperand(fn, x.Target)
-	if err != nil {
-		return err
-	}
-
+func (g *generator[W]) emitCheckCast(c *code, fn *descFunction[W], x *bytecode.CheckCast[W]) error {
+	op := g.registerOperand(fn, x.Target)
 	w := uint(x.Bitwidth)
 	g.checkWidth(c, op, w)
 	g.iv.assign(x.Target, bigMin(op.max, widthMax(w)))

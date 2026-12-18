@@ -225,7 +225,7 @@ func allocateTemporary[W word.Word[W]](bitwidth uint, mapping LimbsMap[W], alloc
 ) (RegisterId, LimbsMap[W]) {
 	var (
 		zero      W
-		temp      = descriptor.NewComputedRegister("", util.Some(bitwidth), zero)
+		temp      = descriptor.NewComputedRegister(descriptor.BaseRegisterName(""), util.Some(bitwidth), zero)
 		tempLimbs = descriptor.SplitIntoLimbs(mapping.RegisterWidth(), temp)
 		limbs     = make([]RegisterId, len(tempLimbs))
 		rid       = RegisterId(mapping.Width())

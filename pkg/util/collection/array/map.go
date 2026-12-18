@@ -59,12 +59,13 @@ func ParallelApply[T any](items []T, fn func(uint, T)) {
 // to a corresponding element of another type, but parallelises the work using a
 // worker pool whose size is bounded by the number of available CPUs, making it
 // safe to use even with large input slices or relatively cheap mapper
-// functions.
+// functions.  As for Map, nil is preserved: mapping a nil array yields nil,
+// whilst mapping an empty (but non-nil) array yields an empty (non-nil) array.
 //
 // Map (in util.go) provides the sequential alternative.
 func ParallelMap[T any, S any](items []T, mapper func(uint, T) S) []S {
 	var (
-		results = make([]S, len(items))
+		results []S
 		n       = len(items)
 		// Determine number of workers.
 		workers = min(n, runtime.NumCPU())
@@ -73,6 +74,10 @@ func ParallelMap[T any, S any](items []T, mapper func(uint, T) S) []S {
 		// Channel from which workers pull indices to process.
 		ch = make(chan int, workers)
 	)
+	// Allocate results, preserving nil.
+	if items != nil {
+		results = make([]S, n)
+	}
 	// Start workers.
 	for w := 0; w < workers; w++ {
 		wg.Add(1)

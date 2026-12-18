@@ -1,0 +1,16 @@
+pub input in(address:u12) -> (in:u128)
+
+// prove that ((x as u256) << n) as u64 == r.  Here, the width of the shift
+// exceeds that of every operand and, hence, the shift fails whenever its result
+// does not fit within the target (even though no operand is itself wide).
+fn main() {
+    var x:u64 = in[0] as u64
+    var n:u8 = in[1] as u8
+    var r_exp:u64 = in[2] as u64
+
+    var r:u64 = ((x as u256) << n) as u64
+
+    if (r != r_exp) {
+        fail
+    }
+}

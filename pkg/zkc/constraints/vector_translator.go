@@ -141,6 +141,10 @@ func (p *VectorInsnTranslator[W, F]) translate() Expr[F] {
 			default:
 				panic("unknown field operation")
 			}
+		case *vm.BytecodeMulAdd[W]:
+			it := InstructionTranslator[W, F]{p, localWrites}
+			// translate sum-of-products assignment
+			local = it.translateMulAdd(c)
 		case *vm.BytecodeCat[W]:
 			it := InstructionTranslator[W, F]{p, localWrites}
 			// translate concatenation assignment

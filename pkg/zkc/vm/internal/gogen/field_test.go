@@ -22,6 +22,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/gogen"
 )
 
@@ -47,20 +48,20 @@ func fieldTestProgram[W vm.Word[W]]() vm.Program[W] {
 
 	memRegs := func() []vm.Register[W] {
 		return []vm.Register[W]{
-			vm.NewInputRegister("address", u8, padding),
-			vm.NewOutputRegister("word", u32, padding),
+			vm.NewInputRegister(descriptor.BaseRegisterName("address"), u8, padding),
+			vm.NewOutputRegister(descriptor.BaseRegisterName("word"), u32, padding),
 		}
 	}
 	// Function registers: x, y, the result z, and the materialised address
 	// constants a0/a1/a2 (the compiler materialises constants via INT_ADD into
 	// computed registers; the zero/one "const" registers read as 0 at runtime).
 	regs := []vm.Register[W]{
-		vm.NewComputedRegister("x", u32, padding), // r0
-		vm.NewComputedRegister("y", u32, padding), // r1
-		vm.NewComputedRegister("z", u32, padding), // r2
-		vm.NewComputedRegister("a0", u8, padding), // r3
-		vm.NewComputedRegister("a1", u8, padding), // r4
-		vm.NewComputedRegister("a2", u8, padding), // r5
+		vm.NewComputedRegister(descriptor.BaseRegisterName("x"), u32, padding), // r0
+		vm.NewComputedRegister(descriptor.BaseRegisterName("y"), u32, padding), // r1
+		vm.NewComputedRegister(descriptor.BaseRegisterName("z"), u32, padding), // r2
+		vm.NewComputedRegister(descriptor.BaseRegisterName("a0"), u8, padding), // r3
+		vm.NewComputedRegister(descriptor.BaseRegisterName("a1"), u8, padding), // r4
+		vm.NewComputedRegister(descriptor.BaseRegisterName("a2"), u8, padding), // r5
 	}
 
 	ids := func(is ...uint) []vm.RegisterId {
@@ -114,7 +115,7 @@ func TestGenFieldOps(t *testing.T) {
 	// Construct gogen gogenEnv
 	var gogenEnv = gogen.NewEnvironment()
 	//
-	binary, err := gogenEnv.Compile(fieldTestProgram[vm.Uint](), gogen.DEFAULT_CONFIG)
+	binary, err := gogenEnv.Compile(fieldTestProgram[vm.Uint128](), gogen.DEFAULT_CONFIG)
 	// Ensure resources released
 	defer gogenCleanUp(t, gogenEnv)
 	//
@@ -133,9 +134,9 @@ func TestGenFieldOps(t *testing.T) {
 	//
 	for _, in := range vectors {
 		t.Run(inputName(in), func(t *testing.T) {
-			inBytes := encodeInputs(fieldTestProgram[vm.Uint](), in)
+			inBytes := encodeInputs(fieldTestProgram[vm.Uint128](), in)
 			// Run reference program
-			refOut, refFail := referenceRun(t, fieldTestProgram[vm.Uint](), inBytes)
+			refOut, refFail := referenceRun(t, fieldTestProgram[vm.Uint128](), inBytes)
 			// Run gogen program
 			genOut, genErr := binary.Run(inBytes, io.Discard)
 			// Determine whether we have a machine failure, or not

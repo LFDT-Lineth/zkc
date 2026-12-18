@@ -21,7 +21,6 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // A debug/fail bytecode carries its formatted-print specification as literal
@@ -42,7 +41,7 @@ import (
 // corrupts the JSON the package-main harness writes to stdout.  DEBUG
 // instructions are present only in verbose builds — the compiler drops printf
 // unless --verbose is given — so this is dead code otherwise.
-func (g *generator) emitDebug(c *code, fn *descFunction, x *bytecode.Debug[word.Uint]) error {
+func (g *generator[W]) emitDebug(c *code, fn *descFunction[W], x *bytecode.Debug[W]) error {
 	g.useHelper(helperDbgWriter)
 
 	next := 0
@@ -59,29 +58,24 @@ func (g *generator) emitDebug(c *code, fn *descFunction, x *bytecode.Debug[word.
 		vec := x.Sources[next]
 		next++
 
-		if err := g.emitDebugArg(c, fn, ch.Format, vec.Registers()); err != nil {
-			return err
-		}
+		g.emitDebugArg(c, fn, ch.Format, vec.Registers())
 	}
 
 	return nil
 }
 
 // emitDebugArg writes one formatted printf argument to dbgw.  The common case —
-// a single register no wider than 64 bits — formats via dbgU; %c writes the low
-// byte verbatim; wider or multi-register arguments fold their limbs into a
-// *big.Int (matching formatArgument) and format via dbgB.
-func (g *generator) emitDebugArg(c *code, fn *descFunction, format util.Format, regs []regId) error {
+// a single register — formats via dbgU; %c writes the low byte verbatim;
+// multi-register arguments fold their limbs into a *big.Int (matching
+// formatArgument) and format via dbgB.
+func (g *generator[W]) emitDebugArg(c *code, fn *descFunction[W], format util.Format, regs []regId) {
 	// %c writes the low byte verbatim (type-checked to a single u8).
 	if format.Code == util.FORMAT_CHR {
-		op, err := g.registerOperand(fn, regs[0])
-		if err != nil {
-			return err
-		}
+		op := g.registerOperand(fn, regs[0])
 
 		c.linef("dbgw.WriteByte(byte(%s))", op.expr)
 
-		return nil
+		return
 	}
 
 	pad := "' '"
@@ -90,37 +84,20 @@ func (g *generator) emitDebugArg(c *code, fn *descFunction, format util.Format, 
 	}
 
 	if len(regs) == 1 {
-		op, err := g.registerOperand(fn, regs[0])
-		if err != nil {
-			return err
-		}
-
-		if op.wide() {
-			g.useHelper(helperDbgB)
-			g.useHelper(helperU128)
-
-			c.linef("dbgB(u128(%s, %s), %d, %d, %s)", op.expr, op.hiOr0(), formatBase(format), format.Width, pad)
-
-			return nil
-		}
+		op := g.registerOperand(fn, regs[0])
 
 		g.useHelper(helperDbgU)
 
 		c.linef("dbgU(%s, %d, %d, %s)", op.expr, formatBase(format), format.Width, pad)
 
-		return nil
+		return
 	}
 
-	val, err := g.multiLimbBig(fn, regs)
-	if err != nil {
-		return err
-	}
+	val := g.multiLimbBig(fn, regs)
 
 	g.useHelper(helperDbgB)
 
 	c.linef("dbgB(%s, %d, %d, %s)", val, formatBase(format), format.Width, pad)
-
-	return nil
 }
 
 // formatBase maps a numeric format to its strconv/big.Int base.  %c is handled
@@ -142,7 +119,7 @@ func formatBase(f util.Format) int {
 // recovers the failure and reports it (see reportFailure).  FAIL is always
 // compiled (non-verbose mode only strips printf), so the message path is live
 // in both modes.
-func (g *generator) emitFail(c *code, fn *descFunction, x *bytecode.Fail[word.Uint]) error {
+func (g *generator[W]) emitFail(c *code, fn *descFunction[W], x *bytecode.Fail[W]) error {
 	if len(x.Chunks) == 0 {
 		c.line(`panic(failure("machine panic"))`)
 		return nil
@@ -172,7 +149,7 @@ func (g *generator) emitFail(c *code, fn *descFunction, x *bytecode.Fail[word.Ui
 // with the interpreter's verbs, (b) the equivalent plain text for the
 // no-argument case, and (c) the matching argument expressions.  Literal text
 // has its '%' doubled so it survives Fprintf; the plain form keeps it verbatim.
-func (g *generator) printfChunks(fn *descFunction, chunks []bytecode.FormattedChunk,
+func (g *generator[W]) printfChunks(fn *descFunction[W], chunks []bytecode.FormattedChunk,
 	sources []bytecode.RegisterVector) (format, plain string, args []string, err error) {
 	//
 	var (
@@ -205,25 +182,17 @@ func (g *generator) printfChunks(fn *descFunction, chunks []bytecode.FormattedCh
 }
 
 // printfArg returns the Go verb and argument expression for one formatted
-// chunk.  The common case — a single register no wider than 64 bits — passes
-// the local directly; %c renders the low byte verbatim; wider or multi-register
-// arguments fold their limbs (most-significant last, matching formatArgument)
-// into a *big.Int, which fmt formats identically for %d/%x/%b.
-func (g *generator) printfArg(fn *descFunction, format util.Format, regs []regId) (string, string, error) {
+// chunk.  The common case — a single register — passes the local directly; %c
+// renders the low byte verbatim; multi-register arguments fold their limbs
+// (most-significant last, matching formatArgument) into a *big.Int, which fmt
+// formats identically for %d/%x/%b.
+func (g *generator[W]) printfArg(fn *descFunction[W], format util.Format, regs []regId) (string, string, error) {
 	if len(regs) == 1 {
-		op, err := g.registerOperand(fn, regs[0])
-		if err != nil {
-			return "", "", err
-		}
+		op := g.registerOperand(fn, regs[0])
 
 		if format.Code == util.FORMAT_CHR {
 			g.useHelper(helperChr)
 			return "%s", fmt.Sprintf("chr(%s)", op.expr), nil
-		}
-
-		if op.wide() {
-			g.useHelper(helperU128)
-			return format.String(), fmt.Sprintf("u128(%s, %s)", op.expr, op.hiOr0()), nil
 		}
 
 		return format.String(), op.expr, nil
@@ -235,12 +204,7 @@ func (g *generator) printfArg(fn *descFunction, format util.Format, regs []regId
 		return "", "", fmt.Errorf("gogen: %%c with a multi-register argument unsupported")
 	}
 
-	arg, err := g.multiLimbBig(fn, regs)
-	if err != nil {
-		return "", "", err
-	}
-
-	return format.String(), arg, nil
+	return format.String(), g.multiLimbBig(fn, regs), nil
 }
 
 // multiLimbBig builds a catU64 call folding a multi-register argument's limbs
@@ -248,26 +212,15 @@ func (g *generator) printfArg(fn *descFunction, format util.Format, regs []regId
 // (Base is the most-significant limb; see RegisterVector.Registers), whereas
 // catU64 folds least-significant limb first, so the register list is reversed
 // before folding.  Each limb must be a single ≤64-bit register.
-func (g *generator) multiLimbBig(fn *descFunction, regs []regId) (string, error) {
+func (g *generator[W]) multiLimbBig(fn *descFunction[W], regs []regId) string {
 	var vals, widths []string
 	// Reverse into least-significant-limb-first order for catU64.
 	regs = slices.Clone(regs)
 	slices.Reverse(regs)
 
 	for _, id := range regs {
-		op, err := g.registerOperand(fn, id)
-		if err != nil {
-			return "", err
-		}
-
-		if op.wide() {
-			return "", fmt.Errorf("gogen: printf argument with a >64-bit limb in a multi-register vector unsupported")
-		}
-
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return "", err
-		}
+		op := g.registerOperand(fn, id)
+		w := g.regWidth(fn, id)
 
 		vals = append(vals, op.expr)
 		widths = append(widths, strconv.FormatUint(uint64(w), 10))
@@ -275,15 +228,15 @@ func (g *generator) multiLimbBig(fn *descFunction, regs []regId) (string, error)
 
 	g.useHelper(helperCatU64)
 
-	return fmt.Sprintf("catU64([]uint64{%s}, []uint{%s})", strings.Join(vals, ", "), strings.Join(widths, ", ")), nil
+	return fmt.Sprintf("catU64([]uint64{%s}, []uint{%s})", strings.Join(vals, ", "), strings.Join(widths, ", "))
 }
 
 // emitPrintfHelpers writes the printf support helpers actually referenced by
 // the generated code: the buffered stderr writer (flushed by main), the
 // width-padding writer dbgPad, the narrow-integer (dbgU) and big.Int (dbgB)
-// formatters for the hot DEBUG path, the big.Int limb folders (u128/catU64) and
+// formatters for the hot DEBUG path, the big.Int limb folder (catU64) and
 // chr (%c in a formatted FAIL).
-func (g *generator) emitPrintfHelpers(c *code) {
+func (g *generator[W]) emitPrintfHelpers(c *code) {
 	if g.usesHelper(helperDbgWriter) {
 		c.line("// dbgw buffers printf output; main flushes it. Per-instruction printf is")
 		c.line("// the hot path of a verbose run, so an unbuffered os.Stderr write (a")
@@ -324,14 +277,6 @@ func (g *generator) emitPrintfHelpers(c *code) {
 	if g.usesHelper(helperChr) {
 		c.line("// chr renders a value as a single raw byte (printf %c in a formatted FAIL).")
 		c.line("func chr(v uint64) string { return string([]byte{byte(v)}) }")
-		c.line("")
-	}
-
-	if g.usesHelper(helperU128) {
-		c.line("// u128 folds a low/high pair into a big.Int for printf formatting.")
-		c.line("func u128(lo, hi uint64) *big.Int {")
-		c.line("return new(big.Int).Or(new(big.Int).Lsh(new(big.Int).SetUint64(hi), 64), new(big.Int).SetUint64(lo))")
-		c.line("}")
 		c.line("")
 	}
 

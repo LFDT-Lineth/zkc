@@ -18,21 +18,16 @@ import (
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
-// operand is a value read rendered as Go expression(s), together with what the
-// generator knows statically about its runtime value.  Bounds derive from the
-// frame invariant that every register always satisfies its declared bit width
-// (stores are checked), sharpened by the interval analysis.
-//
-// A value up to 64 bits is a single expression (expr); a wider value (a
-// two-limb register, or an intermediate that may exceed 64 bits) additionally
-// carries its high limb in hi.  Bounds drive which representation a result
-// needs and whether a store-width check can be omitted.
+// operand is a value read rendered as a Go uint64 expression, together with
+// what the generator knows statically about its runtime value.  Bounds derive
+// from the frame invariant that every register always satisfies its declared
+// bit width (stores are checked), sharpened by the interval analysis.  Bounds
+// drive whether arithmetic needs a lo/hi pair and whether a store-width check
+// can be omitted.
 type operand struct {
-	expr string // the value, or its low 64 bits when hi is set
-	hi   string // high limb expression ("" for narrow values)
+	expr string // uint64 Go expression
 	// max is an inclusive upper bound on the runtime value.
 	max *big.Int
 	// val is the exact value when known at generation time, and nil otherwise.
@@ -50,27 +45,15 @@ func exact(v *big.Int) operand {
 // isZero reports whether the operand is the constant zero.
 func (o operand) isZero() bool { return o.val != nil && o.val.Sign() == 0 }
 
-// wide reports whether the operand is represented as a lo/hi pair.
-func (o operand) wide() bool { return o.hi != "" }
-
-// hiOr0 is the high-limb expression, "0" for narrow operands.
-func (o operand) hiOr0() string {
-	if o.hi == "" {
-		return "0"
-	}
-
-	return o.hi
-}
-
 // operand renders a bytecode operand (register vector or constant vector) as
 // one operand per element, most-significant element first — matching the limb
 // order of both representations.  A constant vector may carry fewer limbs than
 // the n elements the context compares against (e.g. the constant zero is an
 // empty vector); it is then zero-extended at the front, mirroring the
 // reference semantics (see bytecode.asBigInt).
-func (g *generator) operand(fn *descFunction, op bytecode.Operand[word.Uint], n uint) ([]operand, error) {
+func (g *generator[W]) operand(fn *descFunction[W], op bytecode.Operand[W], n uint) ([]operand, error) {
 	if op.IsRegisterVector() {
-		return g.registerOperands(fn, op.AsRegisters())
+		return g.registerOperands(fn, op.AsRegisters()), nil
 	}
 	//
 	consts := op.AsConstants()
@@ -86,63 +69,38 @@ func (g *generator) operand(fn *descFunction, op bytecode.Operand[word.Uint], n 
 	}
 
 	for i, c := range consts {
-		o, err := constOperand(c)
-		if err != nil {
-			return nil, err
-		}
-
-		out[pad+uint(i)] = o
+		out[pad+uint(i)] = constOperand(c)
 	}
 
 	return out, nil
 }
 
-// registerOperand returns an registerOperand reading a source register, bounded by the
+// registerOperand returns an operand reading a source register, bounded by the
 // interval analysis (which never exceeds the declared width).  A zero bound
 // means the register provably holds 0 — the value is then exact, which lets
-// emitters drop dead terms.  A two-limb register reads as a pair UNLESS its
-// bound proves the high limb zero, in which case it collapses to its low limb
-// (common for the wide-typed-but-small temporaries the lowering passes
-// introduce).  Note that "const" (zero/one) registers read as plain frame
-// values — the reference machine zero-initialises frames and never installs
-// their nominal constant, so they are NOT folded to literals here (their
-// interval does that, soundly, instead).
-func (g *generator) registerOperand(fn *descFunction, id regId) (operand, error) {
-	w, err := g.regWidth(fn, id)
-	if err != nil {
-		return operand{}, err
-	}
-
-	bound := bigMin(g.iv.boundOf(id), widthMax(w))
+// emitters drop dead terms.  Note that "const" (zero/one) registers read as
+// plain frame values — the reference machine zero-initialises frames and never
+// installs their nominal constant, so they are NOT folded to literals here
+// (their interval does that, soundly, instead).
+func (g *generator[W]) registerOperand(fn *descFunction[W], id regId) operand {
+	bound := bigMin(g.iv.boundOf(id), widthMax(g.regWidth(fn, id)))
 
 	op := operand{expr: reg(id), max: bound}
-	if w > 64 {
-		op.expr = reg(id) + "_0"
-		if !fitsU64(bound) {
-			op.hi = reg(id) + "_1"
-		}
-	}
-
 	if bound.Sign() == 0 {
 		op.val = bound
 	}
 
-	return op, nil
+	return op
 }
 
-func (g *generator) registerOperands(fn *descFunction, ids []regId) ([]operand, error) {
+func (g *generator[W]) registerOperands(fn *descFunction[W], ids []regId) []operand {
 	out := make([]operand, len(ids))
 
 	for i, id := range ids {
-		o, err := g.registerOperand(fn, id)
-		if err != nil {
-			return nil, err
-		}
-
-		out[i] = o
+		out[i] = g.registerOperand(fn, id)
 	}
 
-	return out, nil
+	return out
 }
 
 // allExact reports whether every operand has a generation-time known value.

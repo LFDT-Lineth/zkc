@@ -34,6 +34,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/compiler/codegen"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/gogen"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/interpreter"
 )
 
 // tutorialSrc mirrors pkg/zkc/tutorial: branchless u16 arithmetic with single
@@ -430,14 +431,20 @@ fn main<scratch>() {
 `
 
 // compileUint compiles a ZkC source string into a fresh, vectorised
-// WordMachine over vm.Uint — the machine the generator consumes and the
+// WordMachine over vm.Uint128 — the machine the generator consumes and the
 // reference executor interprets.  `fastMode` selects the prover shape
 // (FastMode off: bitwise/division/comparisons rewritten into helper calls
 // and hints) versus the plain shape with native integer ops.  A fresh machine
 // is required per reference execution because execution mutates memory state.
-func compileUint(t testing.TB, src string, fastMode bool) vm.Program[vm.Uint] {
+func compileUint(t testing.TB, src string, fastMode bool) vm.Program[vm.Uint128] {
 	t.Helper()
-	return compileUintProgram(t, compileProgram(t, src), fastMode)
+	return compileWord[vm.Uint128](t, src, fastMode)
+}
+
+// compileWord is as compileUint, but for an arbitrary machine word W.
+func compileWord[W vm.Word[W]](t testing.TB, src string, fastMode bool) vm.Program[W] {
+	t.Helper()
+	return compileWordProgram[W](t, compileProgram(t, src), fastMode)
 }
 
 func compileProgram(t testing.TB, src string) ast.Program {
@@ -453,7 +460,7 @@ func compileProgram(t testing.TB, src string) ast.Program {
 	return program
 }
 
-func compileUintProgram(t testing.TB, program ast.Program, fastMode bool) vm.Program[vm.Uint] {
+func compileWordProgram[W vm.Word[W]](t testing.TB, program ast.Program, fastMode bool) vm.Program[W] {
 	t.Helper()
 
 	var (
@@ -466,13 +473,14 @@ func compileUintProgram(t testing.TB, program ast.Program, fastMode bool) vm.Pro
 	//
 	if len(errs) > 0 {
 		t.Fatalf("codegen: %v", errs)
-		return p
-	} else if fastMode {
-		// Construct gogen execution program
-		return vm.TransformForGoGenExecution(p, vm.DEFAULT_TRANSFORMS)
-	} else {
-		return vm.TransformForTracing[vm.Uint, vm.Uint](p, vm.DEFAULT_TRANSFORMS)
 	}
+
+	if fastMode {
+		// Construct fast-mode execution program
+		return vm.TransformForExecution[vm.Uint, W](p, vm.DEFAULT_TRANSFORMS)
+	}
+
+	return vm.TransformForTracing[vm.Uint, W](p, vm.DEFAULT_TRANSFORMS)
 }
 
 // shapes enumerates the two machine shapes every test runs against.
@@ -799,12 +807,20 @@ fn main() {
 }
 `
 
-// TestGenDifferential runs the shared corpus: see the comment on diffCase.
+// TestGenDifferential runs the shared corpus: see the comment on diffCase.  The
+// corpus is run over every machine word supported by the generator, where
+// Uint128 is that used for (fast mode) execution.
 func TestGenDifferential(t *testing.T) {
 	var gogenEnv = gogen.NewEnvironment()
 	// Ensure resources released
 	defer gogenCleanUp(t, gogenEnv)
 	//
+	t.Run("Uint128", func(t *testing.T) { checkGenDifferential[vm.Uint128](t, gogenEnv) })
+	t.Run("Uint64", func(t *testing.T) { checkGenDifferential[vm.Uint64](t, gogenEnv) })
+	t.Run("Uint32", func(t *testing.T) { checkGenDifferential[vm.Uint32](t, gogenEnv) })
+}
+
+func checkGenDifferential[W vm.Word[W]](t *testing.T, gogenEnv *gogen.Environment) {
 	for _, tc := range diffCases {
 		if tc.skip {
 			continue
@@ -812,7 +828,7 @@ func TestGenDifferential(t *testing.T) {
 		//
 		for _, shape := range shapes {
 			t.Run(tc.name+"/"+shape.name, func(t *testing.T) {
-				var p = compileUint(t, tc.src, shape.fastMode)
+				var p = compileWord[W](t, tc.src, shape.fastMode)
 				// Compile test program
 				binary, err := gogenEnv.Compile(p, gogen.DEFAULT_CONFIG)
 				//
@@ -824,7 +840,7 @@ func TestGenDifferential(t *testing.T) {
 					t.Run(inputName(in), func(t *testing.T) {
 						inBytes := encodeInputs(p, in)
 						// Execute reference program
-						refOut, refFail := referenceRun(t, compileUint(t, tc.src, shape.fastMode), inBytes)
+						refOut, refFail := referenceRun(t, compileWord[W](t, tc.src, shape.fastMode), inBytes)
 						// Execute GoGen binary
 						genOut, genErr := binary.Run(inBytes, io.Discard)
 						// Determine whether we have a machine failure, or not
@@ -845,6 +861,24 @@ func TestGenDifferential(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestGenRejectsWideWord checks a machine word whose bandwidth exceeds 128 bits
+// is rejected, since values of such a word cannot be represented in the
+// generated code.
+func TestGenRejectsWideWord(t *testing.T) {
+	var cfg = codegen.DEFAULT_CONFIG.Field(field.KOALABEAR_16)
+	// Compile into a bytecode program over the (unbounded) Uint word.
+	p, errs := ast.Compile(compileProgram(t, doubleSrc), cfg)
+	if len(errs) > 0 {
+		t.Fatalf("codegen: %v", errs)
+	}
+	//
+	if _, err := gogen.Generate(p, gogen.Config{}); err == nil {
+		t.Fatal("expected unbounded word to be rejected")
+	} else if !strings.Contains(err.Error(), "bandwidth") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -972,12 +1006,13 @@ func inputName(in map[string][]uint64) string {
 	return string(b)
 }
 
-// referenceRun executes the program on a fresh reference Uint machine from the
-// same packed-byte inputs the generated harness consumes, returning output
-// memories as bytes and whether execution errored.  Sharing the bytes (rather
-// than the raw cells) guarantees both executors see identical, width-valid
-// inputs — see encodeInputs.
-func referenceRun(t *testing.T, p vm.Program[vm.Uint], in map[string]bit.Array) (map[string]bit.Array, bool) {
+// referenceRun executes the program on a fresh reference machine from the same
+// packed-byte inputs the generated harness consumes, returning output memories
+// as bytes and whether execution errored.  Sharing the bytes (rather than the
+// raw cells) guarantees both executors see identical, width-valid inputs — see
+// encodeInputs.
+func referenceRun[W vm.Word[W]](t *testing.T, p vm.Program[W], in map[string]bit.Array,
+) (map[string]bit.Array, bool) {
 	t.Helper()
 	//
 	out, err := referenceExec(t, p, in)
@@ -988,21 +1023,12 @@ func referenceRun(t *testing.T, p vm.Program[vm.Uint], in map[string]bit.Array) 
 // referenceExec is as referenceRun, but returns the error arising (if any).
 func referenceExec[W vm.Word[W]](t *testing.T, p vm.Program[W], in map[string]bit.Array) (map[string]bit.Array, error) {
 	t.Helper()
-
+	//
 	var (
-		interpreter  = vm.NewBytecodeInterpreter(p)
-		inputs, errs = vm.DecodeInputs(p, in)
-		output       map[string]bit.Array
+		interpreter = interpreter.New(p, false)
+		//
+		output, _, _, errs = vm.BootAndExecute(p, interpreter, in, 1<<20)
 	)
-	if len(errs) > 0 {
-		t.Fatalf("decode inputs: %v", errs)
-	} else if err := interpreter.Boot("main", inputs); err != nil {
-		return nil, err
-	} else if _, err = vm.ExecuteAll(interpreter, 1<<20); err != nil {
-		return nil, err
-	}
-	// Encode outputs accordingly
-	output, errs = vm.EncodeOutputs(p, interpreter.Outputs())
 	// Done
 	return output, errors.Join(errs...)
 }
@@ -1012,7 +1038,7 @@ func referenceExec[W vm.Word[W]](t *testing.T, p vm.Program[W], in map[string]bi
 // width: the byte encoding carries exactly that many bits, so an out-of-width
 // cell is not expressible — masking yields the canonical input both executors
 // then consume identically.
-func encodeInputs(p vm.Program[vm.Uint], in map[string][]uint64) map[string]bit.Array {
+func encodeInputs[W vm.Word[W]](p vm.Program[W], in map[string][]uint64) map[string]bit.Array {
 	out := map[string]bit.Array{}
 
 	for it := p.Inputs(); it.HasNext(); {
@@ -1028,7 +1054,7 @@ func encodeInputs(p vm.Program[vm.Uint], in map[string][]uint64) map[string]bit.
 			rowWidth += r.Bitwidth().Unwrap()
 		}
 
-		words := make([]vm.Uint, len(cells)*len(regs))
+		words := make([]W, len(cells)*len(regs))
 		k := 0
 		// Split each logical value across its row's limb registers, most-
 		// significant limb first (matching DataRegisters / the Base=MSB split

@@ -58,6 +58,22 @@ func (p CheckPoint) Memories() []Memory {
 	return p.memory
 }
 
+// ReplicateOutputs overwrites the checkpointed contents of every output memory
+// with the (final) replicated output, so that each shard observes the complete
+// output from the start.  The outputs must already be in checkpoint page format
+// (see indexOutputs).
+func (p CheckPoint) ReplicateOutputs(outputs [][]byte) {
+	// Overwrite contents of output memories replicated output.
+	for i, mem := range p.memory {
+		var mid = mem.ModuleId()
+		//
+		if bytes := outputs[mid]; bytes != nil {
+			page := NewPage(0, bytes)
+			p.memory[i] = NewMemory(mid, 0, page)
+		}
+	}
+}
+
 // SteppedCheckPoint augments a given checkpoint with the number of steps
 // executed from either the beginning of the program, or the last checkpoint.
 type SteppedCheckPoint struct {

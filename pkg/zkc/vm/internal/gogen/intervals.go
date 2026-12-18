@@ -15,6 +15,8 @@ package gogen
 
 import (
 	"math/big"
+
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // intervals is the flow-sensitive bound analysis for one function: an
@@ -52,7 +54,7 @@ type intervals struct {
 // inputs bounded by their declared widths (the call checks them) and everything
 // else zero; observe that the boot function is guaranteed to have no arguments
 // or returns.
-func newIntervals(fn *descFunction, disabled bool) *intervals {
+func newIntervals[W word.Word[W]](fn *descFunction[W], disabled bool) *intervals {
 	regs := fn.Registers()
 	iv := &intervals{
 		disabled: disabled,
@@ -64,7 +66,7 @@ func newIntervals(fn *descFunction, disabled bool) *intervals {
 	zero := big.NewInt(0)
 
 	for i, r := range regs {
-		iv.caps[i] = widthMax(min(widthOf(r), 128))
+		iv.caps[i] = widthMax(widthOf(r))
 		iv.entry[i] = zero
 
 		if uint(i) < fn.NumInputs() {

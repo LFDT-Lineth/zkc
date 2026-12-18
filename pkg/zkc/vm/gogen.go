@@ -13,12 +13,6 @@
 package vm
 
 import (
-	"errors"
-	"fmt"
-	"os"
-
-	"github.com/LFDT-Lineth/zkc/pkg/util"
-	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/gogen"
 )
 
@@ -30,6 +24,10 @@ type GoGenBinary = gogen.Binary
 
 // GoGenManager manages compiled binaries efficiently allowing reuse.
 type GoGenManager = gogen.Environment
+
+// GoGenFailure captures the type of failure that can be produced from gogen
+// execution.
+type GoGenFailure = gogen.MachineFailure
 
 // GoGenMachineFailure is used to indicate when a gogen binary leads to a
 // machine failure, as opposed to any other kind of internal error.
@@ -47,88 +45,14 @@ func NewGoGenManager() *GoGenManager {
 // GoGenGenerate compiles a bytecode program into native Go source: the "fast
 // execution mode" alternative to interpreting the program.  Where the bytecode
 // interpreter builds a decode-dispatch loop, this emits plain Go the compiler
-// can optimise — and it consumes the program over Uint and mirrors the
-// semantics of the reference (i.e. bytecode) interpreter.
+// can optimise — and it consumes a program over any machine word W with a
+// bandwidth of at most 128 bits (otherwise an error is returned), and mirrors
+// the semantics of the reference (i.e. bytecode) interpreter.
 //
 // The result is a standalone package main whose harness reads the input
 // memories from stdin and writes the output memories (and any checkpoints) to
 // stdout, so the artefact can be compiled and run as a subprocess (see
 // GoGenCompile).
-func GoGenGenerate(program Program[Uint], cfg GoGenConfig) (string, error) {
+func GoGenGenerate[W Word[W]](program Program[W], cfg GoGenConfig) (string, error) {
 	return gogen.Generate(program, cfg)
-}
-
-// BootAndExecuteWithGogen executes the given program by generating native Go,
-// compiling it, and running the resulting binary as a subprocess.
-func BootAndExecuteWithGogen(program Program[Uint], input map[string]bit.Array, executor *gogen.Environment,
-) (map[string]bit.Array, bool, []error) {
-	var (
-		output map[string]bit.Array
-		binary gogen.Binary
-		err    error
-	)
-	// Compile program into gogen executable.
-	binary, err = executor.Compile(program, gogen.DEFAULT_CONFIG)
-	// Check for errors
-	if err != nil {
-		return nil, false, []error{err}
-	}
-	// Start the time
-	var stats = util.NewPerfStats()
-	// Run the compiled program, passing only the machine's declared inputs (the
-	// generated harness rejects unknown keys).  Forward its debug/printf
-	// output to our stderr so those statements are surfaced to the user.
-	if output, err = binary.Run(input, os.Stderr); err != nil {
-		return fromGoGenError(output, err)
-	}
-	// Log stats
-	stats.Log("Machine execution")
-	// success
-	return output, true, nil
-}
-
-// BootAndCheckpointWithGogen executes the given program by generating native
-// Go, compiling it, and running the resulting binary as a subprocess.  In this
-// case, the generated Go code is instrumented to generate checkpoint dumps
-// according to the given strategy, and these are then passed on to the
-// checkpointing function.
-func BootAndCheckpointWithGogen(program Program[Uint], input map[string]bit.Array, cp CheckPointer,
-	executor *gogen.Environment) (map[string]bit.Array, bool, []error) {
-	var (
-		output       map[string]bit.Array
-		binary       gogen.Binary
-		err          error
-		nCheckPoints uint
-	)
-	// Compile program into gogen executable.
-	binary, err = executor.Compile(program, gogen.DEFAULT_CONFIG.WithCheckPointing(cp.ShardingStrategy))
-	// Check for errors
-	if err != nil {
-		return nil, false, []error{err}
-	}
-	// Start timer
-	var stats = util.NewPerfStats()
-	// Run the compiled program, passing only the machine's declared inputs (the
-	// generated harness rejects unknown keys).  Forward its debug/printf
-	// output to our stderr so those statements are surfaced to the user.
-	if output, nCheckPoints, err = binary.CheckPoint(input, cp.checkpoint, os.Stderr); err != nil {
-		return fromGoGenError(output, err)
-	}
-	// Log stats
-	stats.Log(fmt.Sprintf("Machine execution (%d checkpoints)", nCheckPoints))
-	// success
-	return output, true, nil
-}
-
-// fromGoGenError converts a gogen machine failure into a generic vm failure
-// (preserving its message) which, as for the interpreter, does not prevent
-// tracing.  Any other error is returned unchanged, and prevents tracing.
-func fromGoGenError(output map[string]bit.Array, err error) (map[string]bit.Array, bool, []error) {
-	var mf *gogen.MachineFailure
-	//
-	if errors.As(err, &mf) {
-		return output, true, []error{&Failure{Message: mf.Message}}
-	}
-	//
-	return output, false, []error{err}
 }

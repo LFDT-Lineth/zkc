@@ -84,6 +84,11 @@ func Test_ZkcMixed_Felt_Memory_01(t *testing.T) {
 	checkZkcMixed(t, "zkc/mixed/felt_memory_01", DEFAULT_MIXED_CONFIG)
 }
 
+// field multiplication: constant * f1 * f2 * f3
+func Test_ZkcMixed_Felt_Mul_01(t *testing.T) {
+	checkZkcMixed(t, "zkc/mixed/felt_mul_01", DEFAULT_MIXED_CONFIG)
+}
+
 func Test_ZkcMixed_Felt_Casting_01(t *testing.T) {
 	// NOTE: designed specifically for KOALABEAR.
 	checkZkcMixed(t, "zkc/mixed/felt_casting_01", DEFAULT_MIXED_CONFIG.Fields(field.KOALABEAR_16))

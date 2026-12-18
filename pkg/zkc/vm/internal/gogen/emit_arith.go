@@ -19,83 +19,64 @@ import (
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 )
 
-// On the word.Uint machine arithmetic is exact — accumulation never overflows
-// (executeAdd/Mul never trap) — and the only failure point is the store, where
-// the value must fit the target register(s).  The generator therefore picks a
-// representation per result from the static bound of its operands:
+// Arithmetic is exact up to 128 bits (the widest supported machine word, see
+// maxBandwidth) and the only failure point is the store, where the value must
+// fit the target register(s).
+// Every source and target register is a single uint64 (≤64 bits); the
+// generator picks a representation per result from the static bound of its
+// operands:
 //
-//   - bound < 2^64 and all operands narrow: a single Go expression;
-//   - otherwise (up to 2^128): a lo/hi pair built with math/bits — this also
-//     covers two-limb (64 < width ≤ 128) registers as operands and targets;
+//   - bound < 2^64: a single uint64 Go expression;
+//   - otherwise (up to 2^128): a lo/hi pair built with math/bits;
 //   - beyond 2^128: a clean "unsupported" error.
 
 // emitArith dispatches the ARITH operations (the vector-target instructions).
-func (g *generator) emitArith(c *code, fn *descFunction, x *bytecode.Arith[word.Uint]) error {
-	store, err := g.buildStore(fn, x.Target)
-	if err != nil {
-		return err
-	}
-
-	srcs, err := g.registerOperands(fn, x.Source)
-	if err != nil {
-		return err
-	}
-
-	konst, err := constOperand(x.Constant)
-	if err != nil {
-		return err
-	}
+func (g *generator[W]) emitArith(c *code, fn *descFunction[W], x *bytecode.Arith[W]) error {
+	store := g.buildStore(fn, x.Target)
+	srcs := g.registerOperands(fn, x.Source)
 
 	switch x.Op {
 	case bytecode.OP_ADD:
+		konst := constOperand(x.Constant)
+
 		return g.emitAdd(c, srcs, konst, store)
 	case bytecode.OP_SUB:
 		if len(srcs) == 0 {
 			return fmt.Errorf("gogen: SUB with no sources unsupported")
 		}
 
-		wrap, err := g.subWrapWidth(fn, x.Source, x.Constant)
-		if err != nil {
-			return err
-		}
+		// The source-derived width in which the subtraction is performed: on
+		// underflow the value wraps modulo 2^width, which is what places the
+		// borrow bit of a subtract-with-borrow into the top target limb.  This
+		// uses the declared register widths (not the interval-sharpened
+		// bounds), exactly as the reference interpreter encodes it.
+		wrap := descriptor.CalculateSubBitwidth(x.Source, x.Constant, fn).Unwrap()
 		// All SUB encodings now widen arithmetic to the target width, matching
 		// the unified interpreter semantics.
 		wrap = max(wrap, store.total)
 
-		return g.emitSub(c, srcs, konst, store, wrap)
+		return g.emitSub(c, srcs, x.Constant, store, wrap)
 	case bytecode.OP_CSUB:
-		wrap, err := g.csubWrapWidth(fn, x.Source, x.Constant, x.Bitwidth)
-		if err != nil {
-			return err
-		}
+		konst := constOperand(x.Constant)
+
+		wrap := descriptor.CalculateCSubBitwidth(x.Source, x.Constant, x.Bitwidth, fn).Unwrap()
 		// Same widening as SUB: the arithmetic width is at least the target width.
 		wrap = max(wrap, store.total)
 
 		return g.emitCSub(c, srcs, konst, store, wrap)
 	case bytecode.OP_MUL:
-		return g.emitMul(c, srcs, konst, store)
+		return g.emitMul(c, srcs, x.Constant, store)
 	default:
 		return fmt.Errorf("gogen: unsupported arithmetic operation (%d)", x.Op)
 	}
 }
 
-// anyWide reports whether some operand is a lo/hi pair.
-func anyWide(ops []operand) bool {
-	for _, o := range ops {
-		if o.wide() {
-			return true
-		}
-	}
-
-	return false
-}
-
 // emitAdd emits `target = const + Σ sources` (executeAdd: exact sum, then the
 // store decides).  Constant-zero terms add nothing and are dropped.
-func (g *generator) emitAdd(c *code, srcs []operand, konst operand, store storeView) error {
+func (g *generator[W]) emitAdd(c *code, srcs []operand, konst operand, store storeView) error {
 	terms := []operand{}
 	if !konst.isZero() {
 		terms = append(terms, konst)
@@ -113,7 +94,9 @@ func (g *generator) emitAdd(c *code, srcs []operand, konst operand, store storeV
 			sum.Add(sum, t.val)
 		}
 
-		return g.storeValue(c, store, exactWide(sum))
+		g.storeKnown(c, store, sum)
+
+		return nil
 	}
 
 	bound := big.NewInt(0)
@@ -121,125 +104,58 @@ func (g *generator) emitAdd(c *code, srcs []operand, konst operand, store storeV
 		bound.Add(bound, t.max)
 	}
 
-	if fitsU64(bound) && !anyWide(terms) {
+	if fitsU64(bound) {
 		if len(terms) == 1 {
-			return g.storeValue(c, store, terms[0])
+			g.storeValue(c, store, terms[0])
+			return nil
 		}
 
-		return g.storeValue(c, store, operand{expr: strings.Join(exprsOf(terms), " + "), max: bound})
+		g.storeValue(c, store, operand{expr: strings.Join(exprsOf(terms), " + "), max: bound})
+
+		return nil
 	}
 
-	// A bound above 2^128 is fine as long as the target is ≤128 bits: gogen
-	// represents every runtime value as a ≤128-bit lo/hi pair, so the pair
+	// A bound above 2^128 is fine as long as the target is ≤128 bits: the pair
 	// accumulation computes the result modulo 2^128 and storePair applies the
 	// target's own width check.  Only a target wider than the pair itself is
 	// genuinely unrepresentable.
 	if store.total > 128 {
 		return fmt.Errorf("gogen: addition target wider than 128 bits (unsupported)")
 	}
-	// A single wide term is distributed by storeValue via storePair, which uses
-	// no math/bits helpers; only the genuine multi-term pair accumulation below
-	// does.  Setting usesBits before this early return would import math/bits
-	// without using it.
-	if len(terms) == 1 {
-		return g.storeValue(c, store, terms[0])
-	}
 	// Pair accumulation: carries land in hi rather than trapping.
 	g.usesBits = true
 
-	var inner error
-
 	c.block(func() {
 		first, second := terms[0], terms[1]
-		if len(terms) == 2 && !first.wide() && !second.wide() {
+		if len(terms) == 2 {
 			c.linef("lo, hi := bits.Add64(%s, %s, 0)", first.expr, second.expr)
-			inner = g.storePair(c, store, bound)
+			g.storePair(c, store, bound)
 
 			return
 		}
 
-		c.linef("lo, hi := %s, uint64(%s)", first.expr, first.hiOr0())
+		c.linef("lo, hi := %s, uint64(0)", first.expr)
 		c.line("var c uint64")
 
 		for _, t := range terms[1:] {
 			c.linef("lo, c = bits.Add64(lo, %s, 0)", t.expr)
-
-			if t.wide() {
-				c.linef("hi += %s + c", t.hi)
-			} else {
-				c.line("hi += c")
-			}
+			c.line("hi += c")
 		}
 
-		inner = g.storePair(c, store, bound)
+		g.storePair(c, store, bound)
 	})
 
-	return inner
-}
-
-// subWrapWidth mirrors CalculateSubBitwidth: the source-derived width in which
-// a subtraction is performed. On underflow the value wraps modulo 2^width,
-// which is what places the borrow bit of a subtract-with-borrow into the top
-// target limb. Widths are the declared register widths — not the
-// interval-sharpened bounds — because that is what the reference interpreter
-// encodes. The caller additionally applies the target width so all SUB
-// encodings behave consistently.
-func (g *generator) subWrapWidth(fn *descFunction, sources []regId, constant word.Uint) (uint, error) {
-	lhs, err := g.regWidth(fn, sources[0])
-	if err != nil {
-		return 0, err
-	}
-
-	rhsMax := new(big.Int).Set(constant.BigInt())
-
-	for _, id := range sources[1:] {
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return 0, err
-		}
-
-		rhsMax.Add(rhsMax, widthMax(w))
-	}
-	// Subtract one because negative values do not need to represent zero.
-	rhsMax.Sub(rhsMax, big.NewInt(1))
-	// Include an additional bit for the sign
-	return 1 + max(lhs, uint(rhsMax.BitLen())), nil
-}
-
-// csubWrapWidth mirrors CalculateCSubBitwidth: the width of constant - sources.
-// bitwidth is the operation width, which bounds the constant
-func (g *generator) csubWrapWidth(fn *descFunction, sources []regId, constant word.Uint, bitwidth uint16,
-) (uint, error) {
-	lhs := uint(constant.BigInt().BitLen())
-	rhsMax := big.NewInt(0)
-
-	for _, id := range sources {
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return 0, err
-		}
-
-		rhsMax.Add(rhsMax, widthMax(w))
-	}
-	// Negative values do not need to represent zero.
-	rhsMax.Sub(rhsMax, big.NewInt(1))
-
-	return 1 + max(uint(bitwidth), max(lhs, uint(rhsMax.BitLen()))), nil
+	return nil
 }
 
 // emitCSub emits `target = const - sources[0] - sources[1] - …`.
 // The constant is the minuend, including when it is zero.
-func (g *generator) emitCSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
-	var zero word.Uint
-
-	zeroOp, err := constOperand(zero)
-	if err != nil {
-		return err
-	}
+func (g *generator[W]) emitCSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
+	var zero W
 	// emitSub subtracts srcs[1:] and a non-zero trailing constant from srcs[0].
 	// A zero trailing constant adds no further subtrahend, so this is
 	// const - every source, wrapped modulo 2^wrap.
-	return g.emitSub(c, append([]operand{konst}, srcs...), zeroOp, store, wrap)
+	return g.emitSub(c, append([]operand{konst}, srcs...), zero, store, wrap)
 }
 
 // emitSub emits `target = sources[0] - sources[1] - … - const`, matching
@@ -248,53 +164,52 @@ func (g *generator) emitCSub(c *code, srcs []operand, konst operand, store store
 // (subtract-with-borrow) rather than trapping.  A wrapped value that exceeds
 // the target's total width still fails at the store, exactly as StoreAcross
 // does in the interpreter.
-func (g *generator) emitSub(c *code, srcs []operand, konst operand, store storeView, wrap uint) error {
+func (g *generator[W]) emitSub(c *code, srcs []operand, konst W, store storeView, wrap uint) error {
 	minuend := srcs[0]
 
-	subtrahends := slices0(srcs[1:])
-	if !konst.isZero() {
-		// The constant is subtracted last, matching executeSub.
-		subtrahends = append(subtrahends, konst)
-	}
 	// Subtracting a provable zero never underflows and changes nothing.
-	kept := subtrahends[:0]
-
-	for _, s := range subtrahends {
+	subtrahends := make([]operand, 0, len(srcs)-1)
+	for _, s := range srcs[1:] {
 		if !s.isZero() {
-			kept = append(kept, s)
+			subtrahends = append(subtrahends, s)
 		}
 	}
 
-	subtrahends = kept
+	kVal := konst.BigInt()
+	kZero := kVal.Sign() == 0
 
-	if len(subtrahends) == 0 {
-		return g.storeValue(c, store, minuend)
+	if len(subtrahends) == 0 && kZero {
+		g.storeValue(c, store, minuend)
+		return nil
 	}
 	// The wrapped result occupies up to wrap bits, which must stay within the
-	// pair representation.  (wrap ≤ 129 for ≤128-bit operands, so only wide
-	// minuends can trip this.)
+	// pair representation.
 	if wrap > 128 {
 		return fmt.Errorf("gogen: subtraction wrap width %d exceeds 128 bits (unsupported)", wrap)
 	}
 
 	bound := widthMax(wrap)
 
-	if allExact(append([]operand{minuend}, subtrahends...)) {
+	if minuend.val != nil && allExact(subtrahends) {
 		val := new(big.Int).Set(minuend.val)
 		for _, s := range subtrahends {
 			val.Sub(val, s.val)
 		}
+
+		val.Sub(val, kVal)
 
 		if val.Sign() < 0 {
 			// Wrap modulo 2^wrap (subtract-with-borrow).
 			val.Add(val, new(big.Int).Lsh(big.NewInt(1), wrap))
 		}
 
-		return g.storeValue(c, store, exactWide(val))
+		g.storeKnown(c, store, val)
+
+		return nil
 	}
 	// The subtrahends accumulate before the subtraction, so their sum must be
 	// representable as a pair.
-	sumBound := big.NewInt(0)
+	sumBound := new(big.Int).Set(kVal)
 	for _, s := range subtrahends {
 		sumBound.Add(sumBound, s.max)
 	}
@@ -305,43 +220,60 @@ func (g *generator) emitSub(c *code, srcs []operand, konst operand, store storeV
 
 	g.usesBits = true
 
-	var inner error
-
-	if !minuend.wide() && !anyWide(subtrahends) && fitsU64(sumBound) && wrap <= 64 {
+	if fitsU64(sumBound) && wrap <= 64 {
+		terms := exprsOf(subtrahends)
+		if !kZero {
+			terms = append(terms, exact(kVal).expr)
+		}
 		// Narrow path: one Sub64, masking the wrapped value on borrow.
 		c.block(func() {
-			c.linef("v, borrow := bits.Sub64(%s, %s, 0)", minuend.expr, strings.Join(exprsOf(subtrahends), " + "))
+			c.linef("v, borrow := bits.Sub64(%s, %s, 0)", minuend.expr, strings.Join(terms, " + "))
 			c.line("if borrow != 0 {")
 			c.linef("v &= 1<<%d - 1", wrap)
 			c.line("}")
 
-			inner = g.storeNamed(c, store, operand{expr: "v", max: bound})
+			g.storeNamed(c, store, operand{expr: "v", max: bound})
 		})
 
-		return inner
+		return nil
 	}
 	// Pair path: accumulate the subtrahends into a pair, subtract limb-wise,
 	// and mask the pair down to wrap bits when the subtraction borrows.
+
+	// NOTE: the constant of a subtraction can exceed the 64-bit register width
+	// since, as a known issue (see #2342), register splitting does not split a
+	// subtraction whose sources are unsplit and whose target spans the
+	// bandwidth.  Hence, the constant is unpacked into its low and high limbs
+	// (rather than asserted to fit a uint64).
+	kLo, kHi := u128Limbs(konst)
+
 	c.block(func() {
-		first := subtrahends[0]
-		c.linef("alo, ahi := %s, uint64(%s)", first.expr, first.hiOr0())
+		if !kZero {
+			c.linef("alo, ahi := %s, %s", u64Lit(kLo), u64Lit(kHi))
 
-		if len(subtrahends) > 1 {
-			c.line("var c uint64")
+			if len(subtrahends) > 0 {
+				c.line("var c uint64")
 
-			for _, s := range subtrahends[1:] {
-				c.linef("alo, c = bits.Add64(alo, %s, 0)", s.expr)
+				for _, s := range subtrahends {
+					c.linef("alo, c = bits.Add64(alo, %s, 0)", s.expr)
+					c.line("ahi += c")
+				}
+			}
+		} else {
+			c.linef("alo, ahi := %s, uint64(0)", subtrahends[0].expr)
 
-				if s.wide() {
-					c.linef("ahi += %s + c", s.hi)
-				} else {
+			if len(subtrahends) > 1 {
+				c.line("var c uint64")
+
+				for _, s := range subtrahends[1:] {
+					c.linef("alo, c = bits.Add64(alo, %s, 0)", s.expr)
 					c.line("ahi += c")
 				}
 			}
 		}
 
 		c.linef("lo, b := bits.Sub64(%s, alo, 0)", minuend.expr)
-		c.linef("hi, b := bits.Sub64(uint64(%s), ahi, b)", minuend.hiOr0())
+		c.line("hi, b := bits.Sub64(0, ahi, b)")
 
 		if wrap < 128 {
 			c.line("if b != 0 {")
@@ -361,28 +293,22 @@ func (g *generator) emitSub(c *code, srcs []operand, konst operand, store storeV
 			c.line("_ = b")
 		}
 
-		inner = g.storePair(c, store, bound)
+		g.storePair(c, store, bound)
 	})
 
-	return inner
+	return nil
 }
 
 // emitMul emits `target = const · Π sources` (executeMul: exact product, then
 // the store decides).  The constant leads the factor list, matching the
 // oracle's evaluation order, and is dropped when it is the identity.
-func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeView) error {
-	factors := []operand{}
-	if konst.val.Cmp(big.NewInt(1)) != 0 || len(srcs) == 0 {
-		factors = append(factors, konst)
-	}
-
-	factors = append(factors, srcs...)
-
+func (g *generator[W]) emitMul(c *code, srcs []operand, konst W, store storeView) error {
+	kVal := konst.BigInt()
 	// A zero factor (or all-exact factors) folds at generation time.
-	bound := big.NewInt(1)
-	exactVal := big.NewInt(1)
+	bound := new(big.Int).Set(kVal)
+	exactVal := new(big.Int).Set(kVal)
 
-	for _, f := range factors {
+	for _, f := range srcs {
 		bound.Mul(bound, f.max)
 
 		if exactVal != nil && f.val != nil {
@@ -397,25 +323,34 @@ func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeV
 	}
 
 	if exactVal != nil {
-		return g.storeValue(c, store, exactWide(exactVal))
+		g.storeKnown(c, store, exactVal)
+		return nil
 	}
 	// Drop exact-one factors (multiplicative identity); zero factors were
 	// handled above, so what remains are genuine runtime factors.
-	terms := []operand{}
-
-	for _, f := range factors {
+	regTerms := make([]operand, 0, len(srcs))
+	for _, f := range srcs {
 		if f.val == nil || f.val.Cmp(big.NewInt(1)) != 0 {
-			terms = append(terms, f)
+			regTerms = append(regTerms, f)
 		}
 	}
 
-	if len(terms) == 1 {
-		return g.storeValue(c, store, operand{expr: terms[0].expr, hi: terms[0].hi, max: bound})
+	kIsOne := kVal.Cmp(big.NewInt(1)) == 0
+	if kIsOne && len(regTerms) == 1 {
+		g.storeValue(c, store, operand{expr: regTerms[0].expr, max: bound})
+		return nil
 	}
 
 	if fitsU64(bound) {
-		// A bound below 2^64 forces every factor narrow (wide ⇒ max ≥ 2^64).
-		return g.storeValue(c, store, operand{expr: strings.Join(exprsOf(terms), " * "), max: bound})
+		// A bound below 2^64 forces the constant narrow as well.
+		terms := regTerms
+		if !kIsOne {
+			terms = append([]operand{exact(kVal)}, regTerms...)
+		}
+
+		g.storeValue(c, store, operand{expr: strings.Join(exprsOf(terms), " * "), max: bound})
+
+		return nil
 	}
 
 	// As with addition, a bound above 2^128 is fine when the target is ≤128
@@ -429,72 +364,133 @@ func (g *generator) emitMul(c *code, srcs []operand, konst operand, store storeV
 
 	g.usesBits = true
 
-	var inner error
+	k := uintConst(konst)
 
 	c.block(func() {
-		first, second := terms[0], terms[1]
-		// Seed the running pair with the first product.  All cross terms fit:
-		// the product bound is below 2^128, so any partial high word is below
-		// 2^64 and the hi additions cannot overflow.
-		switch {
-		case !first.wide() && !second.wide():
-			c.linef("hi, lo := bits.Mul64(%s, %s)", first.expr, second.expr)
-		case first.wide() && !second.wide():
-			c.linef("hi, lo := bits.Mul64(%s, %s)", first.expr, second.expr)
-			c.linef("hi += %s * %s", first.hi, second.expr)
-		case !first.wide() && second.wide():
-			c.linef("hi, lo := bits.Mul64(%s, %s)", first.expr, second.expr)
-			c.linef("hi += %s * %s", first.expr, second.hi)
-		default:
-			c.linef("hi, lo := bits.Mul64(%s, %s)", first.expr, second.expr)
-			c.linef("hi += %s*%s + %s*%s", first.expr, second.hi, first.hi, second.expr)
+		var rest []operand
+		// Seed the running pair with the first product.
+		if kIsOne {
+			c.linef("hi, lo := bits.Mul64(%s, %s)", regTerms[0].expr, regTerms[1].expr)
+			rest = regTerms[2:]
+		} else {
+			c.linef("hi, lo := bits.Mul64(%s, %s)", u64Lit(k), regTerms[0].expr)
+
+			rest = regTerms[1:]
 		}
 
-		for i, f := range terms[2:] {
+		for i, f := range rest {
 			assign := "="
 			if i == 0 {
 				assign = ":="
 			}
 
 			c.linef("hi2, lo2 %s bits.Mul64(lo, %s)", assign, f.expr)
-
-			if f.wide() {
-				c.linef("hi = hi*%s + lo*%s + hi2", f.expr, f.hi)
-			} else {
-				c.linef("hi = hi*%s + hi2", f.expr)
-			}
-
+			c.linef("hi = hi*%s + hi2", f.expr)
 			c.line("lo = lo2")
 		}
 
-		inner = g.storePair(c, store, bound)
+		g.storePair(c, store, bound)
 	})
 
-	return inner
+	return nil
+}
+
+// emitMulAdd emits `targets = Σ (coefficient · Π registers)`.
+//
+// The sum is accumulated in a lo/hi pair of uint64s.
+func (g *generator[W]) emitMulAdd(c *code, fn *descFunction[W], x *bytecode.MulAdd[W]) error {
+	store := g.buildStore(fn, x.Targets)
+	if store.total > 128 {
+		return fmt.Errorf("gogen: sum of products target wider than 128 bits (unsupported)")
+	}
+
+	type mulAddTerm struct {
+		coeff   W
+		factors []operand
+	}
+
+	var (
+		bound = big.NewInt(0)
+		terms []mulAddTerm
+	)
+
+	for _, t := range x.Terms {
+		srcs := g.registerOperands(fn, t.Factors)
+
+		max := new(big.Int).Set(t.Coefficient.BigInt())
+		for _, f := range srcs {
+			max.Mul(max, f.max)
+		}
+		// A term with a zero factor contributes nothing.
+		if max.Sign() != 0 {
+			terms = append(terms, mulAddTerm{coeff: t.Coefficient, factors: srcs})
+
+			bound.Add(bound, max)
+		}
+	}
+
+	if !fits(bound, 128) {
+		return fmt.Errorf("gogen: sum of products bound u%d exceeds 128 bits",
+			bound.BitLen())
+	}
+
+	if len(terms) == 0 {
+		g.storeKnown(c, store, big.NewInt(0))
+		return nil
+	}
+
+	g.usesBits = true
+
+	c.block(func() {
+		c.line("var lo, hi uint64")
+
+		for _, term := range terms {
+			// NOTE: muladd coefficient's can exceed register width (unlike for
+			// other bytecodes).
+			kLo, kHi := u128Limbs(term.coeff)
+
+			var rest []operand
+
+			c.line("{")
+
+			if kHi == 0 && kLo == 1 && len(term.factors) > 0 {
+				c.linef("tl, th := %s, uint64(0)", term.factors[0].expr)
+				rest = term.factors[1:]
+			} else {
+				c.linef("tl, th := %s, %s", u64Lit(kLo), u64Lit(kHi))
+
+				rest = term.factors
+			}
+
+			for i, f := range rest {
+				c.linef("p%dh, p%dl := bits.Mul64(tl, %s)", i, i, f.expr)
+				c.linef("th = th*%s + p%dh", f.expr, i)
+				c.linef("tl = p%dl", i)
+			}
+
+			c.line("var cy uint64")
+			c.line("lo, cy = bits.Add64(lo, tl, 0)")
+			c.line("hi += th + cy")
+			c.line("}")
+		}
+
+		g.storePair(c, store, bound)
+	})
+
+	return nil
 }
 
 // emitDivMod emits DIV / REM / divmod (executeDiv/Rem): a zero divisor fails,
 // otherwise each present target receives the plain Go quotient / remainder.
-func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[word.Uint]) error {
-	lhs, err := g.registerOperand(fn, x.Dividend)
-	if err != nil {
-		return err
-	}
+func (g *generator[W]) emitDivMod(c *code, fn *descFunction[W], x *bytecode.DivMod[W]) error {
+	lhs := g.registerOperand(fn, x.Dividend)
 
 	var rhs operand
 
 	if x.Divisor.IsConstant() {
-		rhs, err = constOperand(x.Divisor.AsConstant())
+		rhs = constOperand(x.Divisor.AsConstant())
 	} else {
-		rhs, err = g.registerOperand(fn, x.Divisor.AsRegister())
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if lhs.wide() || rhs.wide() {
-		return fmt.Errorf("gogen: division operand wider than 64 bits unsupported")
+		rhs = g.registerOperand(fn, x.Divisor.AsRegister())
 	}
 
 	switch {
@@ -507,17 +503,11 @@ func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[wor
 		c.line("}")
 	}
 
-	quotient, err := g.limbOf(fn, x.Quotient)
-	if err != nil {
-		return err
-	}
+	quotient := g.limbOf(fn, x.Quotient)
 
 	g.assignSingle(c, quotient, operand{expr: fmt.Sprintf("%s / %s", lhs.expr, rhs.expr), max: lhs.max})
 
-	remainder, err := g.limbOf(fn, x.Remainder)
-	if err != nil {
-		return err
-	}
+	remainder := g.limbOf(fn, x.Remainder)
 
 	// The remainder is below the divisor (and never above the dividend).
 	bound := bigMin(lhs.max, new(big.Int).Sub(rhs.max, big.NewInt(1)))
@@ -530,35 +520,26 @@ func (g *generator) emitDivMod(c *code, fn *descFunction, x *bytecode.DivMod[wor
 // value with sources[0] in the least-significant bits (executeCat), which is
 // then stored across the (possibly multi-limb) target.  Widths are the
 // declared register widths, and each source is known to fit its width.
-func (g *generator) emitConcat(c *code, fn *descFunction, x *bytecode.Cat[word.Uint]) error {
-	store, err := g.buildStore(fn, x.Targets)
-	if err != nil {
-		return err
-	}
+func (g *generator[W]) emitConcat(c *code, fn *descFunction[W], x *bytecode.Cat[W]) error {
+	store := g.buildStore(fn, x.Targets)
 
 	srcs := make([]operand, len(x.Sources))
 	widths := make([]uint, len(x.Sources))
 	total := uint(0)
 
 	for i, id := range x.Sources {
-		o, err := g.registerOperand(fn, id)
-		if err != nil {
-			return err
-		}
-
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return err
-		}
+		o := g.registerOperand(fn, id)
+		w := g.regWidth(fn, id)
 
 		srcs[i] = o
 		widths[i] = w
 		total += w
 	}
-	// A single source (wide or narrow) moves across unchanged: storeValue
-	// distributes it, using its interval bound (tighter than widthMax(total)).
+	// A single source moves across unchanged: storeValue distributes it, using
+	// its interval bound (tighter than widthMax(total)).
 	if len(srcs) == 1 {
-		return g.storeValue(c, store, srcs[0])
+		g.storeValue(c, store, srcs[0])
+		return nil
 	}
 
 	bound := widthMax(total)
@@ -570,7 +551,9 @@ func (g *generator) emitConcat(c *code, fn *descFunction, x *bytecode.Cat[word.U
 			val.Or(val, srcs[i].val)
 		}
 
-		return g.storeValue(c, store, exactWide(val))
+		g.storeKnown(c, store, val)
+
+		return nil
 	}
 
 	if total <= 64 {
@@ -580,207 +563,112 @@ func (g *generator) emitConcat(c *code, fn *descFunction, x *bytecode.Cat[word.U
 			expr = fmt.Sprintf("(%s<<%d | %s)", expr, widths[i], srcs[i].expr)
 		}
 
-		return g.storeValue(c, store, operand{expr: expr, max: bound})
+		g.storeValue(c, store, operand{expr: expr, max: bound})
+
+		return nil
 	}
 
 	if total > 128 {
 		return fmt.Errorf("gogen: concatenation of %d bits exceeds 128 bits (unsupported)", total)
 	}
 
-	var inner error
-
 	c.block(func() {
 		last := srcs[len(srcs)-1]
-		c.linef("lo, hi := %s, uint64(%s)", last.expr, last.hiOr0())
+		c.linef("lo, hi := %s, uint64(0)", last.expr)
 
 		for i := len(srcs) - 2; i >= 0; i-- {
 			w := widths[i]
 
-			switch {
-			case w > 64:
-				// The bits accumulated so far occupy at most total-w < 64 bits,
-				// all in lo (hi is zero); the incoming pair fills lo and the
-				// low w-64 bits of hi, below the shifted accumulated bits.
-				c.linef("hi = lo<<%d | %s", w-64, srcs[i].hiOr0())
-				c.linef("lo = %s", srcs[i].expr)
-			case w == 64:
+			if w == 64 {
 				c.line("hi = lo")
 				c.linef("lo = %s", srcs[i].expr)
-			default:
+			} else {
 				c.linef("hi = hi<<%d | lo>>%d", w, 64-w)
 				c.linef("lo = lo<<%d | %s", w, srcs[i].expr)
 			}
 		}
 
-		inner = g.storePair(c, store, bound)
+		g.storePair(c, store, bound)
 	})
 
-	return inner
+	return nil
 }
 
 // ===========================================================================
 // Stores (mirroring the interpreter's storeAcross)
 // ===========================================================================
 
-// limb identifies a target register and its bit width.  A width above 64 means
-// the register is a two-limb pair (rN_0 / rN_1).
+// limb identifies a target register and its bit width (always ≤ 64).
 type limb struct {
 	id    regId
-	reg   string // Go base name, e.g. "r3"
+	reg   string // Go local name, e.g. "r3"
 	width uint
 }
 
-// lo / hiName are the Go lvalues for the register's limbs.
-func (l limb) lo() string {
-	if l.width > 64 {
-		return l.reg + "_0"
-	}
-
-	return l.reg
-}
-
-func (l limb) hiName() string { return l.reg + "_1" }
-
-func (g *generator) limbOf(fn *descFunction, id regId) (limb, error) {
-	w, err := g.regWidth(fn, id)
-	if err != nil {
-		return limb{}, err
-	}
-
-	return limb{id: id, reg: reg(id), width: w}, nil
+func (g *generator[W]) limbOf(fn *descFunction[W], id regId) limb {
+	return limb{id: id, reg: reg(id), width: g.regWidth(fn, id)}
 }
 
 // storeView models a store target: exactly one of single / limbs is set.  A
 // multi-register target receives the value distributed lowest-register-first
-// (least significant limb first), per storeAcross.  Registers in a multi-limb
-// vector must be narrow (a wide register inside a destructure has not been
-// observed and stays unsupported).
+// (least significant limb first), per storeAcross.
 type storeView struct {
 	single *limb
 	limbs  []limb
 	total  uint // total bit width across all target registers
 }
 
-// hasWideLimb reports whether any limb of a multi-register store is itself
-// wider than 64 bits (a lo/hi pair).  Such stores arise from destructuring a
-// runtime pair (e.g. the shr_u128 bitwise-lowering helper splitting a u128 into
-// [u1, u127]) and are distributed by storePair, which is pair-aware.
-func (s storeView) hasWideLimb() bool {
-	for _, l := range s.limbs {
-		if l.width > 64 {
-			return true
-		}
-	}
-
-	return false
-}
-
-// noWideLimb is a defensive guard for the narrow distribution paths
-// (storeNamed/storeKnown), which cannot place a value into a wide limb.
-func (s storeView) noWideLimb() error {
-	if s.hasWideLimb() {
-		return fmt.Errorf("gogen: wide register inside a multi-register store reached a narrow distribution path")
-	}
-
-	return nil
-}
-
 // buildStore translates a target register vector into a storeView.
-func (g *generator) buildStore(fn *descFunction, regs []regId) (storeView, error) {
+func (g *generator[W]) buildStore(fn *descFunction[W], regs []regId) storeView {
 	if len(regs) == 1 {
-		l, err := g.limbOf(fn, regs[0])
-		if err != nil {
-			return storeView{}, err
-		}
+		l := g.limbOf(fn, regs[0])
 
-		return storeView{single: &l, total: l.width}, nil
+		return storeView{single: &l, total: l.width}
 	}
 
 	limbs := make([]limb, len(regs))
 	total := uint(0)
 
 	for i, id := range regs {
-		l, err := g.limbOf(fn, id)
-		if err != nil {
-			return storeView{}, err
-		}
-
-		limbs[i] = l
-		total += l.width
+		limbs[i] = g.limbOf(fn, id)
+		total += limbs[i].width
 	}
 
-	return storeView{limbs: limbs, total: total}, nil
+	return storeView{limbs: limbs, total: total}
 }
 
-// storeValue is the store entry point: it dispatches on the value's form
-// (exact / narrow expression / lo-hi pair) and the target's shape.
-func (g *generator) storeValue(c *code, store storeView, op operand) error {
-	switch {
-	case op.val != nil && !op.wide() && !store.hasWideLimb():
+// storeValue is the store entry point for a narrow (≤64-bit) value: it
+// dispatches on the value's form (exact / expression) and the target's shape.
+func (g *generator[W]) storeValue(c *code, store storeView, op operand) {
+	if op.val != nil {
 		g.storeKnown(c, store, op.val)
-		return nil
-	case !op.wide() && !store.hasWideLimb():
-		if store.single != nil {
-			g.assignSingle(c, *store.single, op)
-			return nil
-		}
-
-		var inner error
-
-		c.block(func() {
-			c.linef("v := %s", op.expr)
-			inner = g.storeNamed(c, store, operand{expr: "v", max: op.max})
-		})
-
-		return inner
-	default:
-		// A pair value: route through lo/hi locals so storePair's shifting
-		// and checks apply uniformly (single-assignments avoid the block).
-		if store.single != nil && store.single.width > 64 {
-			// Tuple assignment: the pair expressions may read the target.
-			c.linef("%s, %s = %s, %s", store.single.lo(), store.single.hiName(), op.expr, op.hiOr0())
-			g.checkWidth(c, operand{expr: store.single.lo(), hi: store.single.hiName(), max: op.max}, store.single.width)
-			g.iv.assign(store.single.id, op.max)
-
-			return nil
-		}
-
-		var inner error
-
-		c.block(func() {
-			c.linef("lo, hi := %s, %s", op.expr, op.hiOr0())
-			inner = g.storePair(c, store, op.max)
-		})
-
-		return inner
-	}
-}
-
-// assignSingle stores a narrow (uint64) value into a single register,
-// width-checked; a wide target register zeroes its high limb.
-func (g *generator) assignSingle(c *code, l limb, op operand) {
-	if l.width > 64 {
-		c.linef("%s, %s = %s, 0", l.lo(), l.hiName(), op.expr)
-		g.iv.assign(l.id, op.max)
-
 		return
 	}
 
-	c.linef("%s = %s", l.lo(), op.expr)
-	g.checkWidth(c, operand{expr: l.lo(), max: op.max}, l.width)
+	if store.single != nil {
+		g.assignSingle(c, *store.single, op)
+		return
+	}
+
+	c.block(func() {
+		c.linef("v := %s", op.expr)
+		g.storeNamed(c, store, operand{expr: "v", max: op.max})
+	})
+}
+
+// assignSingle stores a uint64 value into a single register, width-checked.
+func (g *generator[W]) assignSingle(c *code, l limb, op operand) {
+	c.linef("%s = %s", l.reg, op.expr)
+	g.checkWidth(c, operand{expr: l.reg, max: op.max}, l.width)
 	g.iv.assign(l.id, op.max)
 }
 
-// storeNamed distributes an already-named narrow uint64 variable into the
-// target.  The variable is consumed (shifted) by a multi-register store.
-func (g *generator) storeNamed(c *code, store storeView, op operand) error {
+// storeNamed distributes an already-named uint64 variable into the target.
+// The variable is consumed (shifted) by a multi-register store.
+func (g *generator[W]) storeNamed(c *code, store storeView, op operand) {
 	if store.single != nil {
 		g.assignSingle(c, *store.single, op)
-		return nil
-	}
-
-	if err := store.noWideLimb(); err != nil {
-		return err
+		return
 	}
 
 	v := op.expr
@@ -806,31 +694,19 @@ func (g *generator) storeNamed(c *code, store storeView, op operand) error {
 		c.linef("fail(%q)", widthFailMsg(store.total))
 		c.line("}")
 	}
-
-	return nil
 }
 
 // storeKnown stores a generation-time known value: limbs become literals and
-// the width check resolves statically.  A multi-register store with a wide
-// limb is not reachable for known values (such stores arise from destructuring
-// runtime pairs), so storeValue routes those through storePair instead.
-func (g *generator) storeKnown(c *code, store storeView, val *big.Int) {
+// the width check resolves statically.
+func (g *generator[W]) storeKnown(c *code, store storeView, val *big.Int) {
 	if store.single != nil {
 		l := *store.single
-		if l.width > 64 {
-			c.linef("%s, %s = %s, %s", l.lo(), l.hiName(), bigLit(slice(val, 64)), bigLit(new(big.Int).Rsh(val, 64)))
-
-			if !fits(val, l.width) {
-				c.linef("fail(%q) // constant value exceeds the target width", widthFailMsg(l.width))
-			}
-
-			g.iv.assign(l.id, val)
-
+		if !fits(val, l.width) {
+			c.linef("fail(%q) // %s never fits u%d", widthFailMsg(l.width), bigLit(val), l.width)
 			return
 		}
 
-		c.linef("%s = %s", l.lo(), bigLit(val))
-		g.checkWidth(c, operand{expr: bigLit(val), max: val, val: val}, l.width)
+		c.linef("%s = %s", l.reg, bigLit(val))
 		g.iv.assign(l.id, val)
 
 		return
@@ -849,37 +725,15 @@ func (g *generator) storeKnown(c *code, store storeView, val *big.Int) {
 	}
 }
 
-// exactWide wraps an exact value, splitting it into a pair when it exceeds 64
-// bits (so storeValue can route it).
-func exactWide(v *big.Int) operand {
-	if fitsU64(v) {
-		return exact(v)
-	}
-
-	return operand{
-		expr: "uint64(" + bigLit(slice(v, 64)) + ")",
-		hi:   "uint64(" + bigLit(new(big.Int).Rsh(v, 64)) + ")",
-		max:  v,
-		val:  v,
-	}
-}
-
 // storePair distributes a lo/hi pair (named exactly `lo` and `hi`, in scope)
 // across the target, mirroring storeAcross over a 128-bit value.
-func (g *generator) storePair(c *code, store storeView, bound *big.Int) error {
+func (g *generator[W]) storePair(c *code, store storeView, bound *big.Int) {
 	checked := !fits(bound, store.total)
 
 	if store.single != nil {
 		l := *store.single
-		if l.width > 64 {
-			g.checkWidth(c, operand{expr: "lo", hi: "hi", max: bound}, l.width)
-			c.linef("%s, %s = lo, hi", l.lo(), l.hiName())
-			g.iv.assign(l.id, bound)
-
-			return nil
-		}
-
 		w := l.width
+
 		switch {
 		case w == 64 && checked:
 			c.line("if hi != 0 {")
@@ -891,10 +745,10 @@ func (g *generator) storePair(c *code, store storeView, bound *big.Int) error {
 			c.line("}")
 		}
 
-		c.linef("%s = lo", l.lo())
+		c.linef("%s = lo", l.reg)
 		g.iv.assign(l.id, bound)
 
-		return nil
+		return
 	}
 
 	rest := new(big.Int).Set(bound)
@@ -902,17 +756,9 @@ func (g *generator) storePair(c *code, store storeView, bound *big.Int) error {
 	for i, l := range store.limbs {
 		last := i == len(store.limbs)-1
 
-		switch {
-		case l.width > 64:
-			// Wide limb: its low 64 bits are `lo`, its high (width-64) bits are
-			// `hi` masked to that width.  In a multi-register store total ≤ 128
-			// with at least one other limb, so width-64 ≤ 63 and the mask shift
-			// never overflows.
-			c.linef("%s = lo", l.lo())
-			c.linef("%s = hi & (1<<%d - 1)", l.hiName(), l.width-64)
-		case l.width < 64:
+		if l.width < 64 {
 			c.linef("%s = lo & (1<<%d - 1)", l.reg, l.width)
-		default:
+		} else {
 			c.linef("%s = lo", l.reg)
 		}
 
@@ -923,15 +769,9 @@ func (g *generator) storePair(c *code, store storeView, bound *big.Int) error {
 			break
 		}
 
-		switch {
-		case l.width > 64:
-			// Shift the pair right by width>64: the remaining bits are wholly in
-			// hi, so the new lo is hi>>(width-64) and hi clears.
-			c.linef("lo = hi >> %d", l.width-64)
-			c.line("hi = 0")
-		case l.width == 64:
+		if l.width == 64 {
 			c.line("lo, hi = hi, 0")
-		default:
+		} else {
 			c.linef("lo = lo>>%d | hi<<%d", l.width, 64-l.width)
 			c.linef("hi >>= %d", l.width)
 		}
@@ -942,8 +782,6 @@ func (g *generator) storePair(c *code, store storeView, bound *big.Int) error {
 		c.linef("fail(%q)", widthFailMsg(store.total))
 		c.line("}")
 	}
-
-	return nil
 }
 
 // slice returns the low w bits of v (a fresh value).
@@ -962,9 +800,4 @@ func bigLit(v *big.Int) string {
 	}
 
 	return "0x" + v.Text(16)
-}
-
-// slices0 copies a slice so appends never alias the caller's backing array.
-func slices0(ops []operand) []operand {
-	return append([]operand{}, ops...)
 }

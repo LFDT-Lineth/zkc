@@ -28,6 +28,10 @@ The IR describes a machine with the following components:
   - `Add` and `Mul` — arithmetic operations with one or more sources and a
     constant; the result is distributed big-endian across one or more target
     registers, which is how carry bits are captured naturally.
+  - `MulAdd` — a sum of products, each a constant coefficient multiplied by
+    one or two registers, distributed across one or more target registers.
+    This arises only from register splitting, where it expresses one column
+    of a long multiplication along with its incoming and outgoing carries.
   - `SkipIf` / `Skip` — conditional and unconditional forward jumps measured
     in instruction slots; these replace the `IfGoto`/`Goto` from the AST.
   - `Return` and `Fail` — terminate the current frame normally or with an
@@ -74,7 +78,17 @@ function.
 
 ## Register splitting
 
-(to be completed)
+When a wide register is split, each limb keeps the source register's base
+name and gets a limb index. The Gob encoding stores the base name and
+optional limb index separately, so a register with no limb is distinct
+from limb zero.
+
+ZkC binary format 3.0 uses this structured register-name encoding. Recompile
+2.0 binaries from source before using them with this version.
+
+Preflight records mailbox arguments in the execution word's limb layout.
+When producing a trace, it repacks those bits into the target field's limb
+layout, preserving values even when the two layouts split at different bits.
 
 ## Vectorization
 

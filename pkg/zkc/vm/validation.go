@@ -74,7 +74,7 @@ func validateModuleWidths[W word.Word[W]](program Program[W]) (errs []error) {
 func validateModuleZeroRegisters[W word.Word[W]](program Program[W]) (errs []error) {
 	for mid, module := range program.Modules() {
 		// At most one zero register should exist per module.
-		var zeros []string
+		var zeros []RegisterName
 
 		for _, r := range module.Registers() {
 			if r.IsZeroWidth() {

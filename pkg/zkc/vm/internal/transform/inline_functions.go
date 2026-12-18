@@ -359,7 +359,7 @@ func buildShadowMap[W Word[W]](call *bytecode.Call[W], callee *Function[W],
 			continue
 		}
 		// Allocate a fresh shadow of the same shape.
-		shadows.registers[i] = alloc.Allocate(callee.Name()+"_"+r.Name(), r.Bitwidth())
+		shadows.registers[i] = alloc.Allocate(callee.Name()+"_"+r.Name().String(), r.Bitwidth())
 		// Record the corresponding entry / exit copy.
 		if index < numInputs {
 			shadows.entryCopies = append(shadows.entryCopies,
@@ -509,6 +509,14 @@ func substituteOperands[W Word[W]](insn Bytecode[W], defs, uses []bytecode.Regis
 	case *bytecode.FieldArith[W]:
 		return bytecode.NewFieldArith(insn.Op, substituteId(insn.Target, defs), substituteIds(insn.Sources, uses),
 			insn.Constant)
+	case *bytecode.MulAdd[W]:
+		terms := make([]bytecode.MulAddTerm[W], len(insn.Terms))
+		//
+		for i, t := range insn.Terms {
+			terms[i] = bytecode.MulAddTerm[W]{Coefficient: t.Coefficient, Factors: substituteIds(t.Factors, uses)}
+		}
+		//
+		return bytecode.NewMulAdd(substituteIds(insn.Targets, defs), terms)
 	case *bytecode.Cat[W]:
 		// Copy the Cat directly. AssignV requires a bitwidth and stores it only
 		// for a single-register move, which it returns as an Assign. A Cat
@@ -541,7 +549,7 @@ func substituteOperands[W Word[W]](insn Bytecode[W], defs, uses []bytecode.Regis
 			Divisor:   substituteOperandVector(insn.Divisor, uses)}
 	case *bytecode.Intrinsic[W]:
 		return bytecode.NewIntrinsic[W](insn.Op, substituteRegisterVectors(insn.Targets, defs),
-			substituteOperandVectors(insn.Sources, uses))
+			substituteOperandVectors(insn.Sources, uses), insn.Bitwidth)
 	case *bytecode.CheckCast[W]:
 		return bytecode.NewCheckCast[W](substituteId(insn.Target, uses), insn.Bitwidth)
 	case *bytecode.Skip[W]:

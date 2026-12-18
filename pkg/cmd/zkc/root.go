@@ -198,7 +198,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolP("gogen", "g", false, "enable Go code generation")
 	rootCmd.PersistentFlags().Uint("max-static-height", codegen.DEFAULT_MAX_STATIC_HEIGHT,
 		"maximum height (number of rows) of static tables")
-	rootCmd.PersistentFlags().String("field", "KOALABEAR_16", "prime field to use throughout")
+	rootCmd.PersistentFlags().String("field", "KOALABEAR_24", "prime field to use throughout")
 	rootCmd.PersistentFlags().String("padding", "next-power-of-two", "padding strategy to use (e.g. single-row)")
 	// profiling commands'
 	rootCmd.PersistentFlags().String("cpuprof", "", "write cpu profile to `file`")

@@ -58,9 +58,10 @@ func (p *Environment) Close() error {
 // an error indicating some kind of compilation failure.  This requires a Go
 // toolchain on the PATH, and fails if none is found.  Furthermore, the outcome
 // of that compilation (whether a binary or a failure) is cached such that it is
-// reused on subsequent calls.  Once the executor is closed, this always fails
-// with a [lazy.ResourceManagerClosed] error.
-func (p *Environment) Compile(program descriptor.Program[word.Uint], config Config) (Binary, error) {
+// reused on subsequent calls.  The machine word W must have a bandwidth of at
+// most 128 bits, otherwise an error is returned.  Once the executor is closed,
+// this always fails with a [lazy.ResourceManagerClosed] error.
+func (p *Environment) Compile[W word.Word[W]](program descriptor.Program[W], config Config) (Binary, error) {
 	var stats = util.NewPerfStats()
 	// Check whether manager is closed already, or not.
 	if p.manager.IsClosed() {
@@ -78,9 +79,7 @@ func (p *Environment) Compile(program descriptor.Program[word.Uint], config Conf
 	//
 	if err != nil {
 		return Binary{}, err
-	} else if cached {
-		log.Info("gogen: reusing cached binary ", binary.path)
-	} else {
+	} else if !cached {
 		log.Info("gogen: compiled gogen binary ", binary.path, " ", stats.String())
 	}
 	//

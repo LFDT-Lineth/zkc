@@ -39,7 +39,8 @@ your change to keep the iteration loop tight. The slow targets (`corset-test`,
 timeout if invoked directly, which is why the Makefile passes `--timeout 0`.
 
 ```shell
-# ZkC compiler/VM tests — Test_ZkcUnit|Test_ZkcMixed|Test_ZkcInvalid (slow)
+# ZkC compiler/VM tests — Test_ZkcUnit|Test_ZkcMixed|Test_ZkcInvalid (slow).
+# Runs pkg/test plus any test with those prefixes under pkg/zkc.
 make zkc-unit-test
 make zkc-util-test   # go test -run "Test_ZkcUtil"
 make zkc-bench-test  # go test -run "Test_ZkcBench"

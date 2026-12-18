@@ -18,7 +18,6 @@ import (
 	"math/big"
 
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
-	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
 // emitMemRead emits a read from a readable memory: decode the address, then
@@ -30,7 +29,7 @@ import (
 //   - static ROM: contents are baked, so the bound is their maximum;
 //   - RAM: cells were width-checked against the data registers when written
 //     (and unwritten cells read 0), so the data width bounds the value.
-func (g *generator) emitMemRead(c *code, fn *descFunction, x *bytecode.ReadWrite[word.Uint]) error {
+func (g *generator[W]) emitMemRead(c *code, fn *descFunction[W], x *bytecode.ReadWrite[W]) error {
 	mi, ok := g.memByID[uint(x.Id)]
 	if !ok {
 		return fmt.Errorf("gogen: MEMORY_READ from unknown module id %d", x.Id)
@@ -58,8 +57,6 @@ func (g *generator) emitMemRead(c *code, fn *descFunction, x *bytecode.ReadWrite
 
 	dataRegs := mi.geom.DataRegisters()
 
-	var inner error
-
 	c.block(func() {
 		g.emitAccessPrologue(c, mi, start, len(x.Data), stamp)
 		//
@@ -70,11 +67,7 @@ func (g *generator) emitMemRead(c *code, fn *descFunction, x *bytecode.ReadWrite
 				continue
 			}
 
-			l, e := g.limbOf(fn, d)
-			if e != nil {
-				inner = e
-				return
-			}
+			l := g.limbOf(fn, d)
 
 			var (
 				bound *big.Int
@@ -104,7 +97,7 @@ func (g *generator) emitMemRead(c *code, fn *descFunction, x *bytecode.ReadWrite
 		}
 	})
 
-	return inner
+	return nil
 }
 
 // emitMemWrite emits a write to a writable memory: decode the address,
@@ -113,7 +106,7 @@ func (g *generator) emitMemRead(c *code, fn *descFunction, x *bytecode.ReadWrite
 // cell already written holds the same value (as in WriteOnce.Write): a write
 // which disagrees with an existing cell fails, whilst an agreeing rewrite is a
 // no-op.
-func (g *generator) emitMemWrite(c *code, fn *descFunction, x *bytecode.ReadWrite[word.Uint]) error {
+func (g *generator[W]) emitMemWrite(c *code, fn *descFunction[W], x *bytecode.ReadWrite[W]) error {
 	mi, ok := g.memByID[uint(x.Id)]
 	if !ok {
 		return fmt.Errorf("gogen: MEMORY_WRITE to unknown module id %d", x.Id)
@@ -140,17 +133,11 @@ func (g *generator) emitMemWrite(c *code, fn *descFunction, x *bytecode.ReadWrit
 		return fmt.Errorf("gogen: MEMORY_WRITE data lines mismatch (%d vs %d)", len(x.Data), len(dataRegs))
 	}
 
-	var inner error
-
 	c.block(func() {
 		g.emitAccessPrologue(c, mi, start, len(x.Data), stamp)
 		//
 		for i, s := range x.Data {
-			src, e := g.registerOperand(fn, s)
-			if e != nil {
-				inner = e
-				return
-			}
+			src := g.registerOperand(fn, s)
 
 			if !dataRegs[i].IsNative() {
 				g.checkWidth(c, src, dataRegs[i].Bitwidth().Unwrap())
@@ -167,7 +154,7 @@ func (g *generator) emitMemWrite(c *code, fn *descFunction, x *bytecode.ReadWrit
 		}
 	})
 
-	return inner
+	return nil
 }
 
 // emitAccessPrologue emits the preamble shared by every read and write of a
@@ -177,7 +164,7 @@ func (g *generator) emitMemWrite(c *code, fn *descFunction, x *bytecode.ReadWrit
 // non-paged access leaves the first cell's address in "start"; a paged access
 // instead leaves the accessed page in "page" and the first cell's offset within
 // it in "offset".
-func (g *generator) emitAccessPrologue(c *code, mi memInfo, start string, width int, stamp string) {
+func (g *generator[W]) emitAccessPrologue(c *code, mi memInfo[W], start string, width int, stamp string) {
 	switch mi.role {
 	case ramScratch:
 		c.linef("start := %s", start)
@@ -197,7 +184,7 @@ func (g *generator) emitAccessPrologue(c *code, mi memInfo, start string, width 
 // does for an address.  Row stamps are uint64, hence an access with no stamp
 // (timestamp threading was not applied) or whose stamp is wider than 64 bits
 // is rejected.
-func (g *generator) stampExpr(fn *descFunction, mi memInfo, stamps []regId) (string, error) {
+func (g *generator[W]) stampExpr(fn *descFunction[W], mi memInfo[W], stamps []regId) (string, error) {
 	if mi.role != ramScratch && mi.role != pagedScratch {
 		return "", nil
 	}
@@ -212,10 +199,7 @@ func (g *generator) stampExpr(fn *descFunction, mi memInfo, stamps []regId) (str
 	)
 
 	for i, id := range stamps {
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return "", err
-		}
+		w := g.regWidth(fn, id)
 		// Bounding the total also bounds every limb to 64 bits, i.e. to a
 		// single uint64 local.
 		if total += w; total > 64 {
@@ -245,7 +229,7 @@ func rowExpr(width int) string {
 // addrExpr mirrors the interpreter's decodeAddress: fold the address registers
 // big-endian by their geometry widths (in uint64 arithmetic, as the oracle
 // does), then multiply by the number of data lines.
-func (g *generator) addrExpr(fn *descFunction, mi memInfo, addr []regId) (string, error) {
+func (g *generator[W]) addrExpr(fn *descFunction[W], mi memInfo[W], addr []regId) (string, error) {
 	addrRegs := mi.geom.AddressRegisters()
 	if len(addr) != len(addrRegs) {
 		return "", fmt.Errorf("gogen: address lines mismatch (%d vs %d) for %q", len(addr), len(addrRegs), mi.name)
@@ -254,15 +238,7 @@ func (g *generator) addrExpr(fn *descFunction, mi memInfo, addr []regId) (string
 	expr := "uint64(0)"
 
 	for i, id := range addr {
-		src, err := g.registerOperand(fn, id)
-		if err != nil {
-			return "", err
-		}
-		// The oracle packs addresses in uint64 arithmetic; a wide register
-		// whose high limb cannot be proven empty is out of scope.
-		if src.wide() {
-			return "", fmt.Errorf("gogen: address register wider than 64 bits unsupported")
-		}
+		src := g.registerOperand(fn, id)
 
 		if i == 0 {
 			expr = src.expr
