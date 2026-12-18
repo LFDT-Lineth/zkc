@@ -64,6 +64,8 @@ func runGenerateCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args [
 		tracing  = GetFlag(cmd, "tracing")
 		json     = GetFlag(cmd, "json")
 		strategy util.Option[vm.ShardingStrategy]
+		src      string
+		err      error
 	)
 	// Ensure gogen flag is set by default
 	if err := cmd.Flags().Set("gogen", "true"); err != nil {
@@ -77,13 +79,19 @@ func runGenerateCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args [
 	checkFlags(cmd, generateFlags)
 	// Build the word machine from the source files.
 	_, binfile := Build[F, W](build, args...)
-	// Translate bytecode => word machine
-	src, err := vm.GoGenGenerate(binfile.ExecutionProgram(), vm.DEFAULT_GOGEN_CONFIG.
+	// Build gogen config
+	config := vm.DEFAULT_GOGEN_CONFIG.
 		WithJson(json).
 		WithSource(sourceProvenance(args)).
 		WithSharding(strategy).
-		WithTracing(tracing))
-	//
+		WithTracing(tracing)
+	// Translate bytecode => word machine
+	if tracing {
+		src, err = vm.GoGenGenerate(binfile.TracingProgram(), config)
+	} else {
+		src, err = vm.GoGenGenerate(binfile.ExecutionProgram(), config)
+	}
+	// Sanity check for errors
 	if err != nil {
 		log.Error(err)
 		log.Exit(4)
