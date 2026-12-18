@@ -44,26 +44,76 @@ func (g *generator[W]) emitTracePoint(c *code, fn *descFunction[W]) error {
 }
 
 func (g *generator[W]) emitTraceWriter(c *code) error {
-	c.line("func writeTrace() {")
-	// Emit data types
-	for _, m := range g.program.Modules() {
-		if f, ok := m.(*descFunction[W]); ok {
-			if err := g.emitFunctionTraceWriter(c, f); err != nil {
-				return err
-			}
-		}
+	if g.config.json {
+		g.emitJsonTraceWriter(c)
+	} else {
+		g.emitBinaryTraceWriter(c)
 	}
 	//
-	c.line("}")
 	//
 	return nil
 }
 
-func (g *generator[W]) emitFunctionTraceWriter(c *code, fn *descFunction[W]) error {
-	var name = sanitize(fn.Name())
-	c.linef("fmt.Printf(\"Function %s has %%d lines.\\n\", len(tdata_%s))", name, name)
+func (g *generator[W]) emitJsonTraceWriter(c *code) {
+	c.line("func writeTrace() {")
+	c.linef("enc := map[string][]string{}")
+	// Write out calls
+	for _, m := range g.program.Modules() {
+		if f, ok := m.(*descFunction[W]); ok {
+			var name = sanitize(f.Name())
+			c.linef("writeTrace_%s(enc)", name)
+		}
+	}
 	//
-	return nil
+	c.commentf("write JSON to stdout")
+	c.line("if err := json.NewEncoder(os.Stdout).Encode(enc); err != nil {")
+	c.line("exit(\"encode: %s\\n\", err)")
+	c.line("}")
+	c.line("}")
+	// Write function specific writers
+	for _, m := range g.program.Modules() {
+		if f, ok := m.(*descFunction[W]); ok {
+			g.emitJsonTraceModuleWriter(c, f)
+		}
+	}
+}
+
+func (g *generator[W]) emitJsonTraceModuleWriter(c *code, f *descFunction[W]) {
+	var name = sanitize(f.Name())
+	c.linef("func writeTrace_%s(enc map[string][]string) {", name)
+	// Declare variables
+	for i := range f.Registers() {
+		c.linef("var r%d = make([]string,len(tdata_%s))", i, name)
+	}
+	//
+	c.commentf("convert row values into strings")
+	// Write out values
+	c.linef("for i, row := range tdata_%s {", name)
+	//
+	for i := range f.Registers() {
+		c.linef("r%d[i] = fmt.Sprintf(\"0x%%x\", row.r%d)", i, i)
+	}
+	//
+	c.line("}")
+	// Assign variables
+	for i, r := range f.Registers() {
+		c.linef("enc[\"%s.%s\"] = r%d", name, sanitize(r.Name().String()), i)
+	}
+	//
+	c.line("}")
+}
+
+func (g *generator[W]) emitBinaryTraceWriter(c *code) {
+	c.line("func writeTrace() {")
+	// FIXME: for now, the binary trace writer simply emits line counts.
+	for _, m := range g.program.Modules() {
+		if f, ok := m.(*descFunction[W]); ok {
+			var name = sanitize(f.Name())
+			c.linef("fmt.Printf(\"Function %s has %%d lines.\\n\", len(tdata_%s))", name, name)
+		}
+	}
+	//
+	c.line("}")
 }
 
 func (g *generator[W]) emitTraceTypes(c *code) error {
