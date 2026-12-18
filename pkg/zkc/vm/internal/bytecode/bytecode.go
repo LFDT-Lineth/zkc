@@ -572,9 +572,10 @@ func NewRet[W word.Word[W]]() *Ret[W] {
 }
 
 // IsUnusedConstant checks whether a given constant is the "identity element".
-// This depends on the arithmetic operation in question.  For example, for
-// addition and subtraction, this is zero.  But, for multiplication it is one.
-// For a subtraction from a constant, it is false.
+// This depends on the arithmetic operation in question :
+// - addition and subtraction, this is zero
+// - multiplication it is one
+// - constant subtraction, has no unused constant
 func IsUnusedConstant[W word.Word[W]](op Operation, constant W) bool {
 	switch op {
 	case OP_ADD, OP_ADDMOD_P:

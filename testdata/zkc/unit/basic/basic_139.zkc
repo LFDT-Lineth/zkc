@@ -1,0 +1,12 @@
+pub input data(addr:u8) -> (word:u9)
+pub output out(addr:u8) -> (word:u9)
+
+// On GF_8209, hi straddles the byte boundary. Both temporary u1
+// registers hold unsigned result bits, not the borrow.
+fn main() {
+    var x:u9 = data[0]
+    var hi:u2
+    var lo:u7
+    hi::lo = 511 - x
+    out[0] = hi::lo
+}
