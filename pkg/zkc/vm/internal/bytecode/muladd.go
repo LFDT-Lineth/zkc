@@ -26,7 +26,8 @@ import (
 // MulAddTerm is a single summand of a MulAdd instruction: a constant
 // coefficient multiplied by one or two registers.
 type MulAddTerm[W word.Word[W]] struct {
-	// Coefficient is the constant factor of this term.
+	// Coefficient is the constant factor of this term.  Observer that these
+	// coefficients are permitted to exceed the given register width.
 	Coefficient W
 	// Factors are the (one or two) registers multiplied together.
 	Factors []RegisterId
