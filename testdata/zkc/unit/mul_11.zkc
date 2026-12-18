@@ -1,9 +1,11 @@
 pub input args(address:u8) -> (a:u16, b:u16)
 pub output out(address:u8) -> (y:u128)
 
-// OP_MUL with narrow sources and a >64-bit constant whose product fits
-// Uint128 bandwidth (97 <= 128 bits), so register splitting folds the
-// constant directly into a single MulAdd term with a >64-bit coefficient.
+// OP_MUL with narrow sources, a >64-bit constant and a u128 target.  The
+// target is split into two (u64) limbs and, hence, register splitting lowers
+// this into a MulAdd whose coefficient exceeds the 64-bit register width
+// (the product itself fits Uint128 bandwidth: 97 <= 128 bits).  See mul_12
+// for the case where the target is not split.
 fn main() {
     var a:u16
     var b:u16

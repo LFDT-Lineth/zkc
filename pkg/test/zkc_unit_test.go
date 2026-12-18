@@ -1849,6 +1849,10 @@ func Test_ZkcUnit_Mul_11(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/mul_11", DEFAULT_UNIT_CONFIG)
 }
 
+func Test_ZkcUnit_Mul_12(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/mul_12", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Test Helpers
 // ===================================================================
