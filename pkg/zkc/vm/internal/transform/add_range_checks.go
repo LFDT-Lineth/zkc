@@ -211,17 +211,9 @@ func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 	if n%2 == 0 && bitwidths.Visited(n/2) {
 		return n / 2, n / 2
 	}
-	// Second, for MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK >= n1 >= 1, if n - n1 has been seen, then return (n1, n - n1).
-	// This creates only 1 lookup to $range_u(n-n1). Start by bigger n1 to minimize n2 in order to try to hit a
-	// static table instead of a dynamic one.
-	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK; lo > 0; lo-- {
-		if bitwidths.Visited(n - lo) {
-			return lo, n - lo
-		}
-	}
-	// Third: tries to reuse an existing pair of required widths (n1, n2) with
+	// Second: tries to reuse an existing pair of required widths (n1, n2) with
 	// n1 + n2 == n. The smallest such n1 is chosen for determinism.
-	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK + 1; lo+lo <= n; lo++ {
+	for lo := uint(1); lo+lo <= n; lo++ {
 		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
 			return lo, n - lo
 		}
