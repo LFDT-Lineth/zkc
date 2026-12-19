@@ -22,6 +22,7 @@ lint: lint-deadcode
 
 lint-deadcode:
 	@echo ">>> Performing deadcode check..."
+	@bash .github/runner-note.sh || true
         # (i) Run deadcode command to produce output (or abort if it
         # fails for some reason); (ii) filter output to remove
         # String() methods; (iii) force non-zero exit code if any
@@ -48,6 +49,7 @@ corset-racer:
 
 corset-bench:
 	@echo ">>> Running Corset Benchmark Tests..."
+	@bash .github/runner-note.sh || true
 	go test -p 1 --timeout 0 -run "Test_Bench" ./pkg/test
 
 unit-test:
