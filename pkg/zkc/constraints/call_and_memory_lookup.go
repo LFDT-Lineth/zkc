@@ -475,7 +475,7 @@ func emitRamLookup[W vm.Word[W], F field.Element[F]](mod *schema.Table[F],
 	//
 	var (
 		mem    = program.Module(rw.Id).(*vm.Memory[W])
-		layout = computeRamLayout(mem, program.Field())
+		layout = computeRamLayout(mem)
 		// The bytecode index (cc) disambiguates two accesses to the same memory
 		// on the same code line.
 		handle = fmt.Sprintf("ram_%d_%d_%d_%d", ctx, pc, cc, rw.Id)

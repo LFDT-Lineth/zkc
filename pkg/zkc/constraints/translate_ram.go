@@ -41,8 +41,8 @@ import (
 // Register order is [inputs, outputs, computed]:
 //   - inputs   : []ADDRESS                 (declared address lines)
 //   - outputs  : []VALUE_WRITTEN           (declared data lines)
-//   - computed : EXEC, IS_WRITE, []VALUE_READ, []TIMESTAMP_WRITTEN,
-//     []TIMESTAMP_READ, []TIMESTAMP_DELTA, []TS_CARRY, EXEC_WRITE, EXEC_READ,
+//   - computed : []TIMESTAMP_WRITTEN, []TIMESTAMP_READ, []TIMESTAMP_DELTA,
+//     EXEC, IS_WRITE, []VALUE_READ, []TS_CARRY, EXEC_WRITE, EXEC_READ,
 //     []TEMPORAL_TS, []TEMPORAL_TS_CARRY
 //
 // All limb slices are most-significant-limb first (matching declaration /
@@ -56,16 +56,6 @@ type ramLayout struct {
 	// found).  This is the column the caller's lookup pins for both kinds of
 	// access.
 	valueWritten []register.Id
-	// exec is 1 on every real row (one per access, in access order), 0 on padding.
-	exec register.Id
-	// isWrite distinguishes a write access (1) from a read access (0).
-	isWrite register.Id
-	// valueRead is the value the cell held immediately BEFORE this row's
-	// access, i.e. the value the last access to this address wrote.  For a
-	// read, VALUE_READ == VALUE_WRITTEN (enforced here); that VALUE_READ is
-	// genuinely the last write's value is the receive/send consistency
-	// argument deferred with the bus.
-	valueRead []register.Id
 	// tsWritten is this access's timestamp: the caller's threaded stamp
 	// (stamps count from one; timestamp zero is reserved for the initial state
 	// of an untouched cell).
@@ -76,6 +66,16 @@ type ramLayout struct {
 	// tsDelta witnesses TIMESTAMP_WRITTEN = TIMESTAMP_READ + 1 + TIMESTAMP_DELTA
 	// (range-checked >= 0), i.e. TIMESTAMP_READ < TIMESTAMP_WRITTEN.
 	tsDelta []register.Id
+	// exec is 1 on every real row (one per access, in access order), 0 on padding.
+	exec register.Id
+	// isWrite distinguishes a write access (1) from a read access (0).
+	isWrite register.Id
+	// valueRead is the value the cell held immediately BEFORE this row's
+	// access, i.e. the value the last access to this address wrote.  For a
+	// read, VALUE_READ == VALUE_WRITTEN (enforced here); that VALUE_READ is
+	// genuinely the last write's value is the receive/send consistency
+	// argument deferred with the bus.
+	valueRead []register.Id
 	// tsCarry witnesses the per-boundary carries of that multi-limb addition:
 	// one fewer entry than the timestamp has limbs, indexed by significance.
 	tsCarry []register.Id
@@ -105,7 +105,7 @@ func (p *constraintTranslator[W, F]) translateReadWriteMemory(ctx schema.ModuleI
 	var (
 		mod    *schema.Table[F]
 		regs   = toRegisters[W, F](m.Registers())
-		layout = computeRamLayout(m, p.program.Field())
+		layout = computeRamLayout(m)
 		// Default padding
 		padding F
 	)
@@ -113,16 +113,17 @@ func (p *constraintTranslator[W, F]) translateReadWriteMemory(ctx schema.ModuleI
 	// emitted by the tracer (see traceReadWriteMemory).  A read-write memory is
 	// internal state: neither a public input nor a public output, never native.
 	mod = mod.Init(m.Name(), false, false, false, false, false)
+	// Add all declared registers
 	mod.AddRegisters(regs...)
 	// Append the synthetic columns, in the order fixed by computeRamLayout.
+	addLimbRegisters(mod, tracer.RAM_TS_READ_PREFIX, layout.tsWidths)
+	addLimbRegisters(mod, tracer.RAM_TS_DELTA_PREFIX, layout.tsWidths)
+	//
 	mod.AddRegisters(
 		register.NewComputed(tracer.RAM_EXEC_NAME, 1, padding),
 		register.NewComputed(tracer.RAM_IS_WRITE_NAME, 1, padding),
 	)
 	addLimbRegisters(mod, tracer.RAM_VALUE_READ_PREFIX, layout.dataWidths)
-	addLimbRegisters(mod, tracer.RAM_TS_WRITTEN_PREFIX, layout.tsWidths)
-	addLimbRegisters(mod, tracer.RAM_TS_READ_PREFIX, layout.tsWidths)
-	addLimbRegisters(mod, tracer.RAM_TS_DELTA_PREFIX, layout.tsWidths)
 	addCarryRegisters(mod, tracer.RAM_TS_CARRY_PREFIX, len(layout.tsCarry))
 	mod.AddRegisters(
 		register.NewComputed(tracer.RAM_EXEC_WRITE_NAME, 1, padding),
@@ -144,20 +145,17 @@ func (p *constraintTranslator[W, F]) translateReadWriteMemory(ctx schema.ModuleI
 	return mod
 }
 
-// computeRamLayout determines the full column layout of a RAM module for the
-// given field, without creating any registers.  Register ids are assigned in
-// the fixed order documented on ramLayout.
-func computeRamLayout[W vm.Word[W]](m *vm.Memory[W], field field.Config) ramLayout {
+// computeRamLayout determines the full column layout of a RAM module, without
+// creating any registers.  Register ids are assigned in the fixed order
+// documented on ramLayout.
+func computeRamLayout[W vm.Word[W]](m *vm.Memory[W]) ramLayout {
 	var (
 		addrRegs = m.AddressRegisters()
 		dataRegs = m.DataRegisters()
 		nAddr    = uint(len(addrRegs))
 		nData    = uint(len(dataRegs))
-		// Timestamp limb widths, most-significant first.  A stamp is a register
-		// of the memory's declared timestamp width (see "memory name[uN](...)"),
-		// carried by the descriptor, so it splits exactly like the caller's
-		// threaded stamp.
-		tsWidths = array.Reverse(vm.LimbWidths(field.RegisterWidth, m.StampWidth().Unwrap()))
+		// Extract timestamp bitwidths, most-significant first.
+		tsWidths = array.Map(m.Stamps(), func(_ uint, r vm.Register[W]) uint { return r.Bitwidth().Unwrap() })
 		nStamp   = uint(len(tsWidths))
 		next     = nAddr + nData
 	)
@@ -170,18 +168,19 @@ func computeRamLayout[W vm.Word[W]](m *vm.Memory[W], field field.Config) ramLayo
 	layout.address = idRange(0, nAddr)
 	layout.valueWritten = idRange(nAddr, nData)
 	// computed columns follow, in declaration order
-	layout.exec = register.NewId(next)
-	layout.isWrite = register.NewId(next + 1)
-	next += 2
-	//
-	layout.valueRead = idRange(next, nData)
-	next += nData
 	layout.tsWritten = idRange(next, nStamp)
 	next += nStamp
 	layout.tsRead = idRange(next, nStamp)
 	next += nStamp
 	layout.tsDelta = idRange(next, nStamp)
 	next += nStamp
+	//
+	layout.exec = register.NewId(next)
+	layout.isWrite = register.NewId(next + 1)
+	next += 2
+	//
+	layout.valueRead = idRange(next, nData)
+	next += nData
 	layout.tsCarry = idRange(next, nStamp-1)
 	next += nStamp - 1
 	layout.execWrite = register.NewId(next)

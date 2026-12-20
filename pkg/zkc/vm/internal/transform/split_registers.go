@@ -73,13 +73,13 @@ func splitMemory[W Word[W]](mapping split.LimbsMap[W], m *descriptor.Memory[W]) 
 	case m.IsStatic():
 		// A static ROM carries its (constant) contents, so these must be split
 		// alongside the registers: each cell value is subdivided into its limbs.
-		return descriptor.NewMemory(m.Name(), m.Kind(), m.StampWidth(), registers, splitStaticContents(mapping, m))
+		return descriptor.NewMemory(m.Name(), m.Kind(), registers, splitStaticContents(mapping, m))
 	case m.IsWriteOnly(), m.IsReadOnly(), m.IsReadWrite():
 		// Non-static memories (write-once, read-only, and read-write RAM —
 		// including paged) carry no constant contents; only their registers are
 		// split.  The associated read/write bytecodes have their address and data
 		// registers split separately (see splitRegisters for ReadWrite).
-		return descriptor.NewMemory(m.Name(), m.Kind(), m.StampWidth(), registers, nil)
+		return descriptor.NewMemory(m.Name(), m.Kind(), registers, nil)
 	default:
 		panic(fmt.Sprintf("unknown memory \"%s\"", m.Name()))
 	}
