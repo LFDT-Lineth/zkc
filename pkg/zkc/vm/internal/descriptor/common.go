@@ -27,6 +27,11 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
+// STAMP_NAME is the name of the stamp register of a read-write memory.  It is
+// also the suffix of the stamp registers threaded through any function which
+// accesses that memory (e.g. "ram$stamp" for a memory "ram").
+const STAMP_NAME = "$stamp"
+
 // Bytecode determines the type of a bytecode instruction.
 type Bytecode[W word.Word[W]] = bytecode.Bytecode[W]
 
