@@ -801,7 +801,7 @@ func (g *generator[W]) emitConversionHelpers(c *code) {
 // are written to stdout ahead of the outputs.  Exit 1 signals an execution
 // error (a rejected trace — the reference error path); exit 2 signals an I/O
 // problem.
-func (g *generator[W]) emitMainHarness(c *code) error {
+func (g *generator[W]) emitMainHarness(c *code) {
 	c.commentf("===============================================================================")
 	c.commentf("Main")
 	c.commentf("===============================================================================")
@@ -837,14 +837,12 @@ func (g *generator[W]) emitMainHarness(c *code) error {
 	g.emitOutputWriter(c)
 	//
 	if g.config.sharding.HasValue() {
-		return g.emitCheckpointWriter(c)
+		g.emitCheckpointWriter(c)
 	}
 	//
 	if g.config.tracing {
-		return g.emitTraceWriter(c)
+		g.emitTraceWriter(c)
 	}
-	//
-	return nil
 }
 
 // emitFailureHandler emits the deferred handler which turns a ZkC failure into
@@ -1236,10 +1234,9 @@ func (g *generator[W]) emitFunctionVectors(c *code, id uint, fn *descFunction[W]
 			}
 			// Emit trace construction (if requested)
 			if tracepoint {
-				if err := g.emitTracePoint(c, fn); err != nil {
-					return err
-				}
+				g.emitTracePoint(c, fn)
 			}
+			//
 			c.commentf("[%d.%d] %s", vi, ci, insn.String(mapping))
 			//
 			if err := g.emitInstruction(c, fn, insn, uint(vi), uint(ci), n); err != nil {

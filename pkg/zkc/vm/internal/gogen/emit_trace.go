@@ -18,7 +18,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 )
 
-func (g *generator[W]) emitTracePoint(c *code, fn *descFunction[W]) error {
+func (g *generator[W]) emitTracePoint(c *code, fn *descFunction[W]) {
 	var name = sanitize(fn.Name())
 	//
 	c.commentf("Tracepoint")
@@ -27,31 +27,22 @@ func (g *generator[W]) emitTracePoint(c *code, fn *descFunction[W]) error {
 	// Iterate all registers
 	for i, r := range fn.Registers() {
 		var (
-			l, err = g.limbOf(fn, regId(i))
-			dt     = g.dataTypeOf(r)
+			l  = g.limbOf(fn, regId(i))
+			dt = g.dataTypeOf(r)
 		)
-		// Sanity check errors
-		if err != nil {
-			return err
-		}
 		//
-		c.linef("%s(%s), // %s ", dt, l.lo(), r.Name().String())
+		c.linef("%s(%s), // %s ", dt, l.reg, r.Name().String())
 	}
 	//
 	c.line("})")
-	//
-	return nil
 }
 
-func (g *generator[W]) emitTraceWriter(c *code) error {
+func (g *generator[W]) emitTraceWriter(c *code) {
 	if g.config.json {
 		g.emitJsonTraceWriter(c)
 	} else {
 		g.emitBinaryTraceWriter(c)
 	}
-	//
-	//
-	return nil
 }
 
 func (g *generator[W]) emitJsonTraceWriter(c *code) {
@@ -127,13 +118,9 @@ func (g *generator[W]) emitTraceTypes(c *code) error {
 	// Emit data types
 	for _, mod := range g.program.Modules() {
 		if f, ok := mod.(*descriptor.Function[W]); ok {
-			if err := g.emitFunctionTraceType(c, f); err != nil {
-				return err
-			}
+			g.emitFunctionTraceType(c, f)
 		} else if m, ok := mod.(*descriptor.Memory[W]); ok {
-			if err := g.emitMemoryTraceType(c, m); err != nil {
-				return err
-			}
+			g.emitMemoryTraceType(c, m)
 		}
 	}
 	// Emit global variavbles
@@ -156,58 +143,44 @@ func (g *generator[W]) emitTraceTypes(c *code) error {
 	return nil
 }
 
-func (g *generator[W]) emitFunctionTraceType(c *code, fn *descFunction[W]) error {
+func (g *generator[W]) emitFunctionTraceType(c *code, fn *descFunction[W]) {
 	var name = sanitize(fn.Name())
 	//
 	c.linef("// trace row for function \"%s\"", fn.Name())
 	c.linef("type trow_%s struct {", name)
 	// Emit all register types
-	if err := g.emitRegisterTraceTypes(c, fn); err != nil {
-		return err
-	}
+	g.emitRegisterTraceTypes(c, fn)
 	// Emit control lines?
 	// Done
 	c.line("}")
 	c.line("")
-	//
-	return nil
 }
 
-func (g *generator[W]) emitMemoryTraceType(c *code, mem *descriptor.Memory[W]) error {
+func (g *generator[W]) emitMemoryTraceType(c *code, mem *descriptor.Memory[W]) {
 	var name = sanitize(mem.Name())
 	//
 	c.linef("// trace row for function \"%s\"", mem.Name())
 	c.linef("type trow_%s struct {", name)
 	// Emit stamps
-	g.emitMemoryStampTypes(c, mem)
+	//g.emitMemoryStampTypes(c, mem)
 	// Emit address / data lines
-	if err := g.emitRegisterTraceTypes(c, mem); err != nil {
-		return err
-	}
+	g.emitRegisterTraceTypes(c, mem)
 	// Emit control lines
 
 	c.line("}")
 	c.line("")
-	//
-	return nil
 }
 
-func (g *generator[W]) emitRegisterTraceTypes(c *code, rmap descriptor.RegisterMap[W]) error {
+func (g *generator[W]) emitRegisterTraceTypes(c *code, rmap descriptor.RegisterMap[W]) {
 	// Iterate address and data lines
 	for i, r := range rmap.Registers() {
 		var (
-			l, err = g.limbOf(rmap, regId(i))
-			dt     = g.dataTypeOf(r)
+			l  = g.limbOf(rmap, regId(i))
+			dt = g.dataTypeOf(r)
 		)
-		// Sanity check errors
-		if err != nil {
-			return err
-		}
 		//
-		c.linef("%s %s // %s ", l.lo(), dt, r.Name().String())
+		c.linef("%s %s // %s ", l.reg, dt, r.Name().String())
 	}
-	//
-	return nil
 }
 
 func (g *generator[W]) emitMemoryStampTypes(c *code, mem *descriptor.Memory[W]) {

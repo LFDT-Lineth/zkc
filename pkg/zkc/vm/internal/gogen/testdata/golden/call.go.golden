@@ -62,6 +62,9 @@ func zkc_inc(r0 uint64) uint64 {
 	return r1
 }
 
+// ===============================================================================
+// Main
+// ===============================================================================
 func main() {
 	// handler for failures / early termination
 	defer failureHandler()

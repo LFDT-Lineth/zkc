@@ -104,7 +104,7 @@ func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *desc
 // A checkpoint of a large memory runs to tens of megabytes, so the buffer is
 // package-level and reused: after the first checkpoint, no allocation is made
 // and (under the binary interchange) the payload is written in place.
-func (g *generator[W]) emitCheckpointWriter(c *code) error {
+func (g *generator[W]) emitCheckpointWriter(c *code) {
 	c.line("")
 	c.commentf("buffer reused across checkpoints")
 	c.line("var checkpointBuffer []byte")
@@ -145,8 +145,6 @@ func (g *generator[W]) emitCheckpointWriter(c *code) error {
 	c.line("}")
 	//
 	g.emitCheckpointWriterHelpers(c)
-	//
-	return nil
 }
 
 // emitCheckpointArgs emits a local "args" holding the input registers of the
@@ -155,34 +153,21 @@ func (g *generator[W]) emitCheckpointWriter(c *code) error {
 // interpreter.Checkpoint, this covers every input register, including any
 // threaded stamp-in inputs (see ThreadTimestamps): Restore refills the whole
 // input frame from these bytes and, hence, expects the stamps to be present.
-func (g *generator[W]) emitCheckpointArgs(c *code, fn *descFunction[W]) error {
+func (g *generator[W]) emitCheckpointArgs(c *code, fn *descFunction[W]) {
 	var native = lword.ByteWidth(g.program.Field().BandWidth)
 	//
 	c.line("var args []byte")
 	//
 	for i := range fn.NumInputs() {
 		var (
-			r      = fn.Register(regId(i))
-			n      = cellByteWidth(r, native)
-			l, err = g.limbOf(fn, regId(i))
+			r = fn.Register(regId(i))
+			n = cellByteWidth(r, native)
+			l = g.limbOf(fn, regId(i))
 		)
 		//
-		if err != nil {
-			return err
-		}
-		//
 		c.commentf("argument %q", r.Name())
-		// A wide (lo/hi pair) register packs big endian as the hi limb in the
-		// leading n-8 bytes followed by the lo limb in the trailing 8.
-		if l.width > 64 {
-			c.linef("args = encodeCell(args, %s, %d)", l.hiName(), n-8)
-			c.linef("args = encodeCell(args, %s, 8)", l.lo())
-		} else {
-			c.linef("args = encodeCell(args, %s, %d)", l.lo(), n)
-		}
+		c.linef("args = encodeCell(args, %s, %d)", l.reg, n)
 	}
-	//
-	return nil
 }
 
 // emitBootCheckpoint emits the initial checkpoint written by main() before
