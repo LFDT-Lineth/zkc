@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 )
 
@@ -83,4 +84,128 @@ func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *desc
 	c.commentf("reset step count")
 	c.linef("%s = 0", stepVarName)
 	c.linef("}")
+	c.line("")
+}
+
+func (g *generator[W]) emitBinaryCheckpointWriters(c *code) {
+	for i, mod := range g.program.Modules() {
+		if mem, ok := mod.(*descriptor.Memory[W]); ok {
+			if !mem.IsStatic() {
+				var info = g.memByID[uint(i)]
+				g.emitBinaryCheckpointWriter(c, info)
+			}
+		}
+	}
+}
+
+func (g *generator[W]) emitBinaryCheckpointWriter(c *code, minfo memInfo[W]) {
+	var (
+		name       = sanitize(minfo.name)
+		desc       = minfo.geom
+		stampIndex = desc.NumInputOutputs()
+	)
+	//
+	util.Assert(desc.NumStamps() <= 1, "multi-stamp rows unsupported")
+	//
+	c.linef("func checkpoint_%s(buf []byte) ([]byte) {", name)
+	c.line("var stamp uint64")
+	// Implement page count
+	if desc.IsPaged() {
+		// NOTE: paged memories always have stamps
+		c.line("var nPages uint32")
+		c.commentf("count non-empty pages")
+		c.linef("for _, page := range %s {", minfo.varName)
+		c.line("if page == nil { continue }")
+		c.line("nPages++")
+		c.commentf("scan stamps")
+		c.line("for _, row := range page {")
+		c.linef("stamp = max(stamp, uint64(row.%s))", minfo.fields[stampIndex])
+		c.line("}")
+		c.line("}")
+	} else if desc.NumStamps() > 0 {
+		c.commentf("scan stamps")
+		c.linef("for _, row := range %s {", minfo.varName)
+		c.linef("stamp = max(stamp, uint64(row.%s))", minfo.fields[stampIndex])
+		c.line("}")
+	}
+	//
+	c.commentf("module identifier")
+	c.linef("buf = append16(buf, %d)", minfo.id)
+	c.commentf("timestamp")
+	c.line("buf = append64(buf, stamp)")
+	c.commentf("page count")
+	// Distinguish between paged and unpaged
+	if !desc.IsPaged() {
+		// Unpaged (easy)
+		c.line("buf = append32(buf, 1)")
+		g.emitBinaryPageWriter(c, minfo, minfo.varName, "0")
+	} else {
+		// Paged (harder)
+		c.line("buf = append32(buf, nPages)")
+		c.commentf("page data")
+		c.linef("for i, page := range %s {", minfo.varName)
+		c.commentf("ignore empty pages")
+		c.line("if page != nil {")
+		g.emitBinaryPageWriter(c, minfo, "page", "i")
+		c.line("}")
+		c.line("}")
+	}
+	//
+	c.commentf("done")
+	c.line("return buf")
+	c.line("}")
+	c.line("")
+}
+
+func (g *generator[W]) emitBinaryPageWriter(c *code, minfo memInfo[W], varName, address string) {
+	var (
+		desc     = minfo.geom
+		regs     = desc.Registers()
+		rowWidth uint
+	)
+	// Determine row-width (for now)
+	for _, r := range desc.Outputs() {
+		rowWidth += g.byteWidthOf(r) >> 3
+	}
+	//
+	c.commentf("reserve capacity")
+	//
+	if desc.NumStamps() > 0 {
+		c.linef("buf = reserve(buf, 8+4+((%d+8)*len(%s)))", rowWidth, varName)
+	} else {
+		c.linef("buf = reserve(buf, 8+4+(%d+8*len(%s)))", rowWidth, varName)
+	}
+	//
+	c.commentf("address")
+	c.linef("buf = append64(buf, uint64(%s) * %d)", address, pagedPageSize)
+	c.commentf("row count")
+	c.linef("buf = append32(buf, uint32(len(%s))*%d)", varName, rowWidth)
+	//
+	c.commentf("row data")
+	c.linef("for _, row := range %s {", varName)
+	//
+	for i := desc.NumInputs(); i < desc.NumInputOutputs(); i++ {
+		var (
+			ithName = minfo.fields[i]
+			w       = g.byteWidthOf(regs[i])
+		)
+		//
+		c.linef("buf = append%d(buf, row.%s)", w, ithName)
+	}
+	//
+	c.linef("}")
+	//
+	if desc.NumStamps() == 0 {
+		c.commentf("stamp count")
+		c.line("buf = append32(buf, 0)")
+	} else {
+		var stampIndex = desc.NumInputOutputs()
+		//
+		c.commentf("stamp count")
+		c.linef("buf = append32(buf, uint32(len(%s)))", varName)
+		c.commentf("stamp data")
+		c.linef("for _, row := range %s {", varName)
+		c.linef("buf = append64(buf, uint64(row.%s))", minfo.fields[stampIndex])
+		c.linef("}")
+	}
 }

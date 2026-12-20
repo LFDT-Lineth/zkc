@@ -16,11 +16,18 @@ import (
 	"strings"
 )
 
+type cell_data struct {
+	byte uint8 // byte
+}
+type cell_result struct {
+	byte uint8 // byte
+}
+
 // Input ROM "data".
-var zkc_data []uint64
+var zkc_data []cell_data
 
 // Output WOM "result".
-var zkc_result []uint64
+var zkc_result []cell_result
 
 // zkc_main corresponds to ZkC function "main".
 func zkc_main() {
@@ -32,18 +39,22 @@ func zkc_main() {
 	r2 = 0
 	// [0.1] read x = data[$2]
 	{
-		start := r2
-		r0 = romRead(zkc_data, start+0, "data")
-		if r0 >= 1<<8 {
-			fail("bit overflow (value exceeds u8)")
+		var addr = r2
+		// out-of-bounds check
+		if addr >= uint64(len(zkc_data)) {
+			panic(oobFailure{addr, "data"})
 		}
+		// read memory location
+		cell := zkc_data[addr]
+		// assign target registers
+		r0 = uint64(cell.byte)
 	}
 	// [0.2] skip_if x > 0xa 2
 	if r0 > uint64(10) {
 		goto L_0_5
 	}
 	// [0.3] add y = x+0x1
-	r1 = uint64(1) + r0
+	r1 = uint64(uint64(1) + r0)
 	if r1 >= 1<<8 {
 		fail("bit overflow (value exceeds u8)")
 	}
@@ -56,7 +67,7 @@ L_0_5:
 		if borrow != 0 {
 			v &= 1<<9 - 1
 		}
-		r1 = v
+		r1 = uint64(v)
 		if r1 >= 1<<8 {
 			fail("bit overflow (value exceeds u8)")
 		}
@@ -66,8 +77,17 @@ L_0_6:
 	r3 = 0
 	// [0.7] write result[$3] = y
 	{
-		start := r3
-		zkc_result = womWrite(zkc_result, start+0, r1, "result")
+		var addr = r3
+		// consecutive write check
+		if addr != uint64(len(zkc_result)) {
+			panic(womFailure{addr, "result"})
+		}
+		// ensure capacity
+		zkc_result = expand(zkc_result, addr+1)
+		// write memory location
+		zkc_result[addr] = cell_result{
+			byte: uint8(r1),
+		}
 	}
 	// [0.8] ret
 	return
@@ -116,8 +136,7 @@ func readInputs() {
 		if !ok {
 			exit("decode: missing input %q\n", "data")
 		}
-		data, nbits := parseInput(rawInput)
-		zkc_data = decodeU8(data, nbits)
+		decode_data(rawInput)
 		delete(raw, "data")
 	}
 	for name := range raw {
@@ -125,15 +144,44 @@ func readInputs() {
 	}
 }
 
+func decode_data(input string) {
+	var (
+		data, nbits = parseInput(input)
+		reader      = bitArray{data, nbits, 0}
+		n, ok       = reader.roundsOf(8)
+	)
+	// sanity check input
+	if !ok {
+		exit("decoding \"data\" failed (partial row)")
+	}
+	// pre-allocate contents
+	zkc_data = make([]cell_data, n)
+	// read cells row-by-row
+	for i := range n {
+		var cell cell_data
+		cell.byte = uint8(reader.read64(8))
+		zkc_data[i] = cell
+	}
+}
+
 func writeOutputs() {
 	enc := map[string]string{}
-	enc["result"] = hexString(encodeBytes(zkc_result, []uint{8}))
+	enc["result"] = hexString(encode_result())
 	// write JSON packet to stdout
 	buf := bytes.NewBuffer([]byte{1, 0, 0, 0, 0})
 	if err := json.NewEncoder(buf).Encode(enc); err != nil {
 		exit("encode: %s\n", err)
 	}
 	writePacket(buf.Bytes())
+}
+
+func encode_result() ([]byte, uint) {
+	var writer bitArray
+	// write cells row-by-row
+	for _, cell := range zkc_result {
+		writer.append64(8, uint64(cell.byte))
+	}
+	return writer.data, writer.total
 }
 
 func writePacket(buf []byte) {
@@ -235,16 +283,54 @@ func encodeBytes(values []uint64, widths []uint) ([]byte, uint) {
 	return out, totalBits
 }
 
-// decodeU8 unpacks a single-u8-line byte blob into one cell per input byte.
-func decodeU8(data []byte, nbits uint) []uint64 {
-	if nbits%8 != 0 {
-		exit("decode: partial row\n")
+type bitArray struct {
+	data []byte
+	// total bits available
+	total uint
+	// bit offset
+	offset uint
+}
+
+func (p *bitArray) roundsOf(round uint) (uint, bool) {
+	return p.total / round, p.total%round == 0
+}
+
+func (p *bitArray) read64(bits uint) uint64 {
+	var (
+		v      uint64
+		offset = p.offset
+	)
+	//
+	for i := uint(0); i < bits; i++ {
+		bit := (p.data[(offset+i)/8] >> (7 - (offset+i)%8)) & 1
+		v = v<<1 | uint64(bit)
 	}
-	out := make([]uint64, len(data))
-	for i, b := range data {
-		out[i] = uint64(b)
+	//
+	p.offset += bits
+	//
+	return v
+}
+
+// append64 appends the low bits of val, most significant first (the inverse of
+// read64).  It writes a byte's worth at a time, and relies on data holding
+// exactly the bytes needed for total bits with any spare trailing bits zero.
+func (p *bitArray) append64(bits uint, val uint64) {
+	for bits > 0 {
+		// spare bits in the final byte
+		spare := (8 - p.total%8) % 8
+		//
+		if spare == 0 {
+			p.data = append(p.data, 0)
+			spare = 8
+		}
+		// take the next (most significant) n bits
+		n := min(spare, bits)
+		chunk := byte(val>>(bits-n)) & (0xff >> (8 - n))
+		//
+		p.data[len(p.data)-1] |= chunk << (spare - n)
+		p.total += n
+		bits -= n
 	}
-	return out
 }
 
 // ===============================================================================
@@ -273,30 +359,13 @@ type oobFailure struct {
 	name string
 }
 
-func romRead(data []uint64, addr uint64, name string) uint64 {
-	if addr >= uint64(len(data)) {
-		panic(oobFailure{addr, name})
-	}
-	return data[addr]
-}
-
 // womFailure signals a conflicting write to a write-once memory.
 type womFailure struct {
 	addr uint64
 	name string
 }
 
-func womWrite(data []uint64, addr uint64, v uint64, name string) []uint64 {
-	if addr < uint64(len(data)) && data[addr] != v {
-		panic(womFailure{addr, name})
-	} else if n := addr + 1; uint64(len(data)) < n {
-		data = expand(data, n)
-	}
-	data[addr] = v
-	return data
-}
-
 // ensure a given slice has at least n elements
-func expand(data []uint64, n uint64) []uint64 {
+func expand[T any](data []T, n uint64) []T {
 	return slices.Grow(data, int(n)-len(data))[:n]
 }

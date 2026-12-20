@@ -15,14 +15,25 @@ import (
 	"strings"
 )
 
-// Input ROM "data".
-var zkc_data []uint64
+type cell_data struct {
+	byte uint8 // byte
+}
+type cell_scratch struct {
+	byte   uint8  // byte
+	_stamp uint32 // $stamp
+}
+type cell_result struct {
+	byte uint8 // byte
+}
 
-// Output WOM "result".
-var zkc_result []uint64
+// Input ROM "data".
+var zkc_data []cell_data
 
 // Scratch RAM "scratch".
-var zkc_scratch RamPage
+var zkc_scratch []cell_scratch
+
+// Output WOM "result".
+var zkc_result []cell_result
 
 // zkc_main corresponds to ZkC function "main".
 func zkc_main() {
@@ -52,19 +63,30 @@ func zkc_main() {
 	r2 = 0
 	// [0.2] read $1 = data[$2]
 	{
-		start := r2
-		r1 = romRead(zkc_data, start+0, "data")
-		if r1 >= 1<<8 {
-			fail("bit overflow (value exceeds u8)")
+		var addr = r2
+		// out-of-bounds check
+		if addr >= uint64(len(zkc_data)) {
+			panic(oobFailure{addr, "data"})
 		}
+		// read memory location
+		cell := zkc_data[addr]
+		// assign target registers
+		r1 = uint64(cell.byte)
 	}
 	// [0.3] ldc stamp$15 = 0x1
 	r15 = 1
 	// [0.4] write scratch[stamp$15; $0] = $1
 	{
-		start := r0
-		ramStamp(r15, &zkc_scratch, start, start+1)
-		zkc_scratch.data[start+0] = r1
+		var addr = r0
+		// ensure capacity
+		if addr >= uint64(len(zkc_scratch)) {
+			zkc_scratch = expand(zkc_scratch, addr+1)
+		}
+		// write memory location
+		zkc_scratch[addr] = cell_scratch{
+			byte:   uint8(r1),
+			_stamp: uint32(r15),
+		}
 	}
 	// [0.5] ldc $3 = 0xf
 	r3 = 0xf
@@ -72,19 +94,30 @@ func zkc_main() {
 	r5 = 1
 	// [0.7] read $4 = data[$5]
 	{
-		start := r5
-		r4 = romRead(zkc_data, start+0, "data")
-		if r4 >= 1<<8 {
-			fail("bit overflow (value exceeds u8)")
+		var addr = r5
+		// out-of-bounds check
+		if addr >= uint64(len(zkc_data)) {
+			panic(oobFailure{addr, "data"})
 		}
+		// read memory location
+		cell := zkc_data[addr]
+		// assign target registers
+		r4 = uint64(cell.byte)
 	}
 	// [0.8] ldc stamp$16 = 0x2
 	r16 = 2
 	// [0.9] write scratch[stamp$16; $3] = $4
 	{
-		start := r3
-		ramStamp(r16, &zkc_scratch, start, start+1)
-		zkc_scratch.data[start+0] = r4
+		var addr = r3
+		// ensure capacity
+		if addr >= uint64(len(zkc_scratch)) {
+			zkc_scratch = expand(zkc_scratch, addr+1)
+		}
+		// write memory location
+		zkc_scratch[addr] = cell_scratch{
+			byte:   uint8(r4),
+			_stamp: uint32(r16),
+		}
 	}
 	// [0.10] ldc $6 = 0x0
 	r6 = 0
@@ -94,14 +127,32 @@ func zkc_main() {
 	r17 = 3
 	// [0.13] read $7 = scratch[stamp$17; $8]
 	{
-		start := r8
-		ramStamp(r17, &zkc_scratch, start, start+1)
-		r7 = zkc_scratch.data[start+0]
+		var addr = r8
+		// ensure capacity
+		if addr >= uint64(len(zkc_scratch)) {
+			zkc_scratch = expand(zkc_scratch, addr+1)
+		}
+		// read memory location
+		cell := zkc_scratch[addr]
+		// assign target registers
+		r7 = uint64(cell.byte)
+		// update stamps
+		cell._stamp = uint32(r17)
+		zkc_scratch[addr] = cell
 	}
 	// [0.14] write result[$6] = $7
 	{
-		start := r6
-		zkc_result = womWrite(zkc_result, start+0, r7, "result")
+		var addr = r6
+		// consecutive write check
+		if addr != uint64(len(zkc_result)) {
+			panic(womFailure{addr, "result"})
+		}
+		// ensure capacity
+		zkc_result = expand(zkc_result, addr+1)
+		// write memory location
+		zkc_result[addr] = cell_result{
+			byte: uint8(r7),
+		}
 	}
 	// [0.15] ldc $9 = 0x1
 	r9 = 1
@@ -111,14 +162,32 @@ func zkc_main() {
 	r18 = 4
 	// [0.18] read $10 = scratch[stamp$18; $11]
 	{
-		start := r11
-		ramStamp(r18, &zkc_scratch, start, start+1)
-		r10 = zkc_scratch.data[start+0]
+		var addr = r11
+		// ensure capacity
+		if addr >= uint64(len(zkc_scratch)) {
+			zkc_scratch = expand(zkc_scratch, addr+1)
+		}
+		// read memory location
+		cell := zkc_scratch[addr]
+		// assign target registers
+		r10 = uint64(cell.byte)
+		// update stamps
+		cell._stamp = uint32(r18)
+		zkc_scratch[addr] = cell
 	}
 	// [0.19] write result[$9] = $10
 	{
-		start := r9
-		zkc_result = womWrite(zkc_result, start+0, r10, "result")
+		var addr = r9
+		// consecutive write check
+		if addr != uint64(len(zkc_result)) {
+			panic(womFailure{addr, "result"})
+		}
+		// ensure capacity
+		zkc_result = expand(zkc_result, addr+1)
+		// write memory location
+		zkc_result[addr] = cell_result{
+			byte: uint8(r10),
+		}
 	}
 	// [0.20] ldc $12 = 0x2
 	r12 = 2
@@ -128,14 +197,32 @@ func zkc_main() {
 	r19 = 5
 	// [0.23] read $13 = scratch[stamp$19; $14]
 	{
-		start := r14
-		ramStamp(r19, &zkc_scratch, start, start+1)
-		r13 = zkc_scratch.data[start+0]
+		var addr = r14
+		// ensure capacity
+		if addr >= uint64(len(zkc_scratch)) {
+			zkc_scratch = expand(zkc_scratch, addr+1)
+		}
+		// read memory location
+		cell := zkc_scratch[addr]
+		// assign target registers
+		r13 = uint64(cell.byte)
+		// update stamps
+		cell._stamp = uint32(r19)
+		zkc_scratch[addr] = cell
 	}
 	// [0.24] write result[$12] = $13
 	{
-		start := r12
-		zkc_result = womWrite(zkc_result, start+0, r13, "result")
+		var addr = r12
+		// consecutive write check
+		if addr != uint64(len(zkc_result)) {
+			panic(womFailure{addr, "result"})
+		}
+		// ensure capacity
+		zkc_result = expand(zkc_result, addr+1)
+		// write memory location
+		zkc_result[addr] = cell_result{
+			byte: uint8(r13),
+		}
 	}
 	// [0.25] ret
 	return
@@ -184,8 +271,7 @@ func readInputs() {
 		if !ok {
 			exit("decode: missing input %q\n", "data")
 		}
-		data, nbits := parseInput(rawInput)
-		zkc_data = decodeU8(data, nbits)
+		decode_data(rawInput)
 		delete(raw, "data")
 	}
 	for name := range raw {
@@ -193,15 +279,44 @@ func readInputs() {
 	}
 }
 
+func decode_data(input string) {
+	var (
+		data, nbits = parseInput(input)
+		reader      = bitArray{data, nbits, 0}
+		n, ok       = reader.roundsOf(8)
+	)
+	// sanity check input
+	if !ok {
+		exit("decoding \"data\" failed (partial row)")
+	}
+	// pre-allocate contents
+	zkc_data = make([]cell_data, n)
+	// read cells row-by-row
+	for i := range n {
+		var cell cell_data
+		cell.byte = uint8(reader.read64(8))
+		zkc_data[i] = cell
+	}
+}
+
 func writeOutputs() {
 	enc := map[string]string{}
-	enc["result"] = hexString(encodeBytes(zkc_result, []uint{8}))
+	enc["result"] = hexString(encode_result())
 	// write JSON packet to stdout
 	buf := bytes.NewBuffer([]byte{1, 0, 0, 0, 0})
 	if err := json.NewEncoder(buf).Encode(enc); err != nil {
 		exit("encode: %s\n", err)
 	}
 	writePacket(buf.Bytes())
+}
+
+func encode_result() ([]byte, uint) {
+	var writer bitArray
+	// write cells row-by-row
+	for _, cell := range zkc_result {
+		writer.append64(8, uint64(cell.byte))
+	}
+	return writer.data, writer.total
 }
 
 func writePacket(buf []byte) {
@@ -303,16 +418,54 @@ func encodeBytes(values []uint64, widths []uint) ([]byte, uint) {
 	return out, totalBits
 }
 
-// decodeU8 unpacks a single-u8-line byte blob into one cell per input byte.
-func decodeU8(data []byte, nbits uint) []uint64 {
-	if nbits%8 != 0 {
-		exit("decode: partial row\n")
+type bitArray struct {
+	data []byte
+	// total bits available
+	total uint
+	// bit offset
+	offset uint
+}
+
+func (p *bitArray) roundsOf(round uint) (uint, bool) {
+	return p.total / round, p.total%round == 0
+}
+
+func (p *bitArray) read64(bits uint) uint64 {
+	var (
+		v      uint64
+		offset = p.offset
+	)
+	//
+	for i := uint(0); i < bits; i++ {
+		bit := (p.data[(offset+i)/8] >> (7 - (offset+i)%8)) & 1
+		v = v<<1 | uint64(bit)
 	}
-	out := make([]uint64, len(data))
-	for i, b := range data {
-		out[i] = uint64(b)
+	//
+	p.offset += bits
+	//
+	return v
+}
+
+// append64 appends the low bits of val, most significant first (the inverse of
+// read64).  It writes a byte's worth at a time, and relies on data holding
+// exactly the bytes needed for total bits with any spare trailing bits zero.
+func (p *bitArray) append64(bits uint, val uint64) {
+	for bits > 0 {
+		// spare bits in the final byte
+		spare := (8 - p.total%8) % 8
+		//
+		if spare == 0 {
+			p.data = append(p.data, 0)
+			spare = 8
+		}
+		// take the next (most significant) n bits
+		n := min(spare, bits)
+		chunk := byte(val>>(bits-n)) & (0xff >> (8 - n))
+		//
+		p.data[len(p.data)-1] |= chunk << (spare - n)
+		p.total += n
+		bits -= n
 	}
-	return out
 }
 
 // ===============================================================================
@@ -335,23 +488,10 @@ func exit(format string, args ...any) {
 // Memory Helpers
 // ===============================================================================
 
-// RamPage encapsulates a page of read/write memory
-type RamPage struct {
-	data   []uint64
-	stamps []uint64
-}
-
 // oobFailure signals an out-of-bounds read of a read-only memory.
 type oobFailure struct {
 	addr uint64
 	name string
-}
-
-func romRead(data []uint64, addr uint64, name string) uint64 {
-	if addr >= uint64(len(data)) {
-		panic(oobFailure{addr, name})
-	}
-	return data[addr]
 }
 
 // womFailure signals a conflicting write to a write-once memory.
@@ -360,33 +500,7 @@ type womFailure struct {
 	name string
 }
 
-func womWrite(data []uint64, addr uint64, v uint64, name string) []uint64 {
-	if addr < uint64(len(data)) && data[addr] != v {
-		panic(womFailure{addr, name})
-	} else if n := addr + 1; uint64(len(data)) < n {
-		data = expand(data, n)
-	}
-	data[addr] = v
-	return data
-}
-
-// ramStamp stamps the row holding cells [row*width, end), growing the page as needed.
-func ramStamp(stamp uint64, page *RamPage, row, end uint64) {
-	if uint64(len(page.data)) < end {
-		ramGrow(page, row+1, end)
-	}
-	page.stamps[row] = stamp
-}
-
-// ramGrow ensures a page holds at least the given number of rows and cells.
-//
-//go:noinline
-func ramGrow(page *RamPage, rows, cells uint64) {
-	page.data = expand(page.data, cells)
-	page.stamps = expand(page.stamps, rows)
-}
-
 // ensure a given slice has at least n elements
-func expand(data []uint64, n uint64) []uint64 {
+func expand[T any](data []T, n uint64) []T {
 	return slices.Grow(data, int(n)-len(data))[:n]
 }

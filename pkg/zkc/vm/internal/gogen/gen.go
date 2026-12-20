@@ -54,13 +54,13 @@ package gogen
 import (
 	"fmt"
 	"go/format"
+	"go/token"
 	"math/big"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
-	lword "github.com/LFDT-Lineth/zkc/pkg/util/word"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
@@ -91,6 +91,9 @@ type memInfo[W word.Word[W]] struct {
 	varName string
 	role    memRole
 	geom    descriptor.Memory[W]
+	// fields are the Go field names of the memory's cell struct, one per
+	// register of the memory and indexed likewise (see cellFieldNames).
+	fields []string
 	// dataWidths are the bit-widths of the memory's data lines, in order; the
 	// main harness bakes these in to pack/unpack the byte encoding shared with
 	// `zkc exec` (see encodeBytes / decodeBytes).
@@ -98,9 +101,6 @@ type memInfo[W word.Word[W]] struct {
 	// contents holds the baked initial values of a static (SROM) memory; nil
 	// for all other roles.
 	contents []uint64
-	// elemType is the Go array element type of a static (SROM) memory (the
-	// narrowest that holds its contents); empty for all other roles.
-	elemType string
 }
 
 // pagedPageSize is the number of cells per page of a paged scratch memory in
@@ -397,37 +397,7 @@ func (g *generator[W]) emitFile(c *code, order []uint, bodies map[uint]*code) {
 	c.line("package main")
 	c.line("")
 	g.emitImports(c)
-
-	// Memories are shared across the call stack, so they live as package-level
-	// globals (matching the VM's shared memory banks); callees read/write them
-	// without threading slices through every signature.  Each process runs a
-	// single execution, so they simply start from their zero values.
-	for _, m := range g.inputs {
-		c.linef("// Input ROM %q.", m.name)
-		c.linef("var %s []uint64", m.varName)
-	}
-
-	for _, m := range g.outputs {
-		c.linef("// Output WOM %q.", m.name)
-		c.linef("var %s []uint64", m.varName)
-	}
-
-	for _, m := range g.rams {
-		c.linef("// Scratch RAM %q.", m.name)
-		c.linef("var %s RamPage", m.varName)
-	}
-
-	for _, m := range g.prams {
-		c.linef("// Paged RAM %q.", m.name)
-		c.linef("var %s []RamPage", m.varName)
-	}
-
-	// Static read-only memories have fixed contents baked in as a literal.
-	for _, m := range g.sroms {
-		c.linef("// Static ROM %q.", m.name)
-		c.linef("var %s = %s", m.varName, sromLiteral(m))
-	}
-
+	g.emitMemoryDeclarations(c)
 	c.line("")
 
 	for _, id := range order {
@@ -460,10 +430,6 @@ func (g *generator[W]) emitImports(c *code) {
 		deps = append(deps, `"bytes"`, `"encoding/binary"`)
 	} else if g.config.CheckPointing.HasValue() {
 		deps = append(deps, `"encoding/binary"`)
-	}
-	//
-	if g.config.CheckPointing.HasValue() {
-		deps = append(deps, `"math"`)
 	}
 	//
 	if g.usesBits {
@@ -502,11 +468,6 @@ func (g *generator[W]) emitMemHelpers(c *code) {
 		c.commentf("Memory Helpers")
 		c.commentf("===============================================================================")
 
-		if len(g.rams) > 0 || len(g.prams) > 0 || isCheckpointing {
-			c.line("")
-			c.commentf("RamPage encapsulates a page of read/write memory")
-			c.line("type RamPage struct { data []uint64; stamps []uint64 }")
-		}
 		// Out-of-bounds reads (of roms / sroms) panic with an oobFailure,
 		// rather than calling fail with a formatted message: this keeps the
 		// read helpers cheap enough to inline even into large functions
@@ -517,95 +478,47 @@ func (g *generator[W]) emitMemHelpers(c *code) {
 			c.commentf("oobFailure signals an out-of-bounds read of a read-only memory.")
 			c.line("type oobFailure struct { addr uint64; name string }")
 		}
-		// sroms
-		if len(g.sroms) > 0 {
-			c.line("")
-			c.line("func sromRead[T uint8|uint16|uint32|uint64](data []T, addr uint64, name string) T {")
-			c.line("if addr >= uint64(len(data)) {")
-			c.line("panic(oobFailure{addr, name})")
-			c.line("}")
-			c.line("return data[addr]")
-			c.line("}")
-		}
-		// roms
-		if len(g.inputs) > 0 {
-			c.line("")
-			c.line("func romRead(data []uint64, addr uint64, name string) uint64 {")
-			c.line("if addr >= uint64(len(data)) {")
-			c.line("panic(oobFailure{addr, name})")
-			c.line("}")
-			c.line("return data[addr]")
-			c.line("}")
-		}
 		// woms
 		if len(g.outputs) > 0 {
 			c.line("")
 			c.commentf("womFailure signals a conflicting write to a write-once memory.")
 			c.line("type womFailure struct { addr uint64; name string }")
-			c.line("")
-			c.line("func womWrite(data []uint64, addr uint64, v uint64, name string) []uint64 {")
-			c.line("if addr < uint64(len(data)) && data[addr] != v {")
-			c.line("panic(womFailure{addr, name})")
-			c.line("} else if n := addr + 1; uint64(len(data)) < n {")
-			c.line("data = expand(data, n)")
-			c.line("}")
-			c.line("data[addr] = v")
-			c.line("return data")
-			c.line("}")
-		}
-		// rams (ramStamp also backs paged rams, page by page)
-		if len(g.rams) > 0 || len(g.prams) > 0 {
-			c.line("")
-			// The page is mutated through a pointer (rather than passed and
-			// returned by value) since this sits on the hottest path of most
-			// programs: a by-value page costs two 48-byte copies plus a
-			// write-barriered store of the result into the package-level
-			// variable on every access.  The caller supplies the row and the
-			// (exclusive) end cell so that the helper stays within the
-			// inlining budget; growth is a cold path kept out of line.
-			c.commentf("ramStamp stamps the row holding cells [row*width, end), growing the page as needed.")
-			c.line("func ramStamp(stamp uint64, page *RamPage, row, end uint64) {")
-			c.line("if uint64(len(page.data)) < end {")
-			c.line("ramGrow(page, row+1, end)")
-			c.line("}")
-			c.line("page.stamps[row] = stamp")
-			c.line("}")
-			c.line("")
-			c.commentf("ramGrow ensures a page holds at least the given number of rows and cells.")
-			c.line("//go:noinline")
-			c.line("func ramGrow(page *RamPage, rows, cells uint64) {")
-			c.line("page.data = expand(page.data, cells)")
-			c.line("page.stamps = expand(page.stamps, rows)")
-			c.line("}")
 		}
 		// paged rams
 		if len(g.prams) > 0 {
 			c.line("")
 			c.linef("const pageSize = %d", pagedPageSize)
-			c.line("")
-			c.commentf("pagedRamStamp stamps the row holding cells [addr, addr+width), allocating its page as")
-			c.commentf("needed, and returns that page along with the offset of addr within it.")
-			c.line("func pagedRamStamp(stamp uint64, pages *[]RamPage, addr, width uint64) (*RamPage, uint64) {")
-			c.line("index, offset := addr/pageSize, addr%pageSize")
-			c.line("if n := index + 1; uint64(len(*pages)) < n {")
-			c.line("*pages = expandPages(*pages, n)")
+		}
+		//
+		if len(g.prams) > 0 {
+			c.commentf("ensure paged memory has allocated cell at given address")
+			c.line("func expandPage[T any](data [][]T, addr uint64) ([][]T,[]T,uint64) {")
+			c.line("var (")
+			c.line("pageNum = addr / pageSize")
+			c.line("pageAddr = addr % pageSize")
+			c.line(")")
+			c.commentf("ensure enough pages")
+			c.line("if pageNum >= uint64(len(data)) {")
+			c.line("data = expand(data, pageNum+1)")
 			c.line("}")
-			c.line("page := &(*pages)[index]")
-			c.line("ramStamp(stamp, page, offset/width, offset+width)")
-			c.line("return page, offset")
+			c.commentf("access page")
+			c.line("page := data[pageNum]")
+			c.commentf("ensure page has capacity pages")
+			c.line("if page == nil {")
+			c.line("page = make([]T, pageAddr+1, pageSize)")
+			c.line("data[pageNum] = page")
+			c.line("} else if pageAddr >= uint64(len(page)) {")
+			c.line("page = expand(page, pageAddr+1)")
+			c.line("data[pageNum] = page")
+			c.line("}")
+			c.commentf("Done")
+			c.line("return data, page, pageAddr")
 			c.line("}")
 		}
 		// helpers
 		if len(g.outputs) > 0 || len(g.rams) > 0 || len(g.prams) > 0 {
 			c.commentf("ensure a given slice has at least n elements")
-			c.line("func expand(data []uint64, n uint64) []uint64 {")
-			c.line("return slices.Grow(data, int(n)-len(data))[:n]")
-			c.line("}")
-		}
-		//
-		if len(g.prams) > 0 {
-			c.commentf("ensure a given slice has at least n elements")
-			c.line("func expandPages(data []RamPage, n uint64) []RamPage {")
+			c.line("func expand[T any](data []T, n uint64) []T {")
 			c.line("return slices.Grow(data, int(n)-len(data))[:n]")
 			c.line("}")
 		}
@@ -697,91 +610,65 @@ func encodeBytes(values []uint64, widths []uint) ([]byte, uint) {
 	}
 	return out, totalBits
 }
-`
 
-// genericDecodeBytes is the layout-agnostic input decoder, emitted only when
-// some input's data layout is not one of the specialized fast paths.  It
-// preallocates the output (the cell count is known from the byte length and the
-// round width), so it does not grow-and-copy while decoding.
-const genericDecodeBytes = `// decodeBytes unpacks a tightly-packed big-endian bit stream into one value per
-// data line, cycling through the line widths; a mirror of the VM's DecodeBits
-// and the inverse of encodeBytes.
-func decodeBytes(data []byte, total uint, widths []uint) []uint64 {
-	var round uint
-	for _, w := range widths {
-		round += w
+type bitArray struct {
+	data []byte
+	// total bits available
+	total uint
+	// bit offset
+	offset uint
+}
+
+func (p *bitArray) roundsOf(round uint) (uint,bool) {
+	return p.total / round, p.total % round == 0
+}
+
+func (p *bitArray) read64(bits uint) uint64 {
+	var (
+	   v uint64
+	   offset = p.offset
+	)
+	//
+	for i := uint(0); i < bits; i++ {
+		bit := (p.data[(offset+i)/8] >> (7 - (offset+i)%8)) & 1
+		v = v<<1 | uint64(bit)
 	}
-	if round == 0 {
-		return nil
-	}
-	if total%round != 0 {
-		exit("decode: partial row\n")
-	}
-	out := make([]uint64, 0, int(total/round)*len(widths))
-	for off := uint(0); off < total; {
-		for _, w := range widths {
-			var v uint64
-			for i := uint(0); i < w; i++ {
-				bit := (data[(off+i)/8] >> (7 - (off+i)%8)) & 1
-				v = v<<1 | uint64(bit)
-			}
-			out = append(out, v)
-			off += w
+	//
+	p.offset += bits
+	//
+	return v
+}
+
+// append64 appends the low bits of val, most significant first (the inverse of
+// read64).  It writes a byte's worth at a time, and relies on data holding
+// exactly the bytes needed for total bits with any spare trailing bits zero.
+func (p *bitArray) append64(bits uint, val uint64) {
+	for bits > 0 {
+		// spare bits in the final byte
+		spare := (8 - p.total%8) % 8
+		//
+		if spare == 0 {
+			p.data = append(p.data, 0)
+			spare = 8
 		}
+		// take the next (most significant) n bits
+		n := min(spare, bits)
+		chunk := byte(val>>(bits-n)) & (0xff >> (8 - n))
+		//
+		p.data[len(p.data)-1] |= chunk << (spare - n)
+		p.total += n
+		bits -= n
 	}
-	return out
 }
 `
-
-// decodeU8Helper decodes a byte blob whose data layout is a single u8 line: one
-// cell per input byte.  This is the common case (byte-oriented input), and the
-// direct byte widen avoids the generic decoder's per-bit inner loop.
-const decodeU8Helper = `// decodeU8 unpacks a single-u8-line byte blob into one cell per input byte.
-func decodeU8(data []byte, nbits uint) []uint64 {
-	if nbits%8 != 0 {
-		exit("decode: partial row\n")
-	}
-	out := make([]uint64, len(data))
-	for i, b := range data {
-		out[i] = uint64(b)
-	}
-	return out
-}
-`
-
-// isSingleU8 reports whether a memory's data layout is a single u8 line, so its
-// byte encoding is exactly one cell per input byte (the decodeU8 fast path).
-func isSingleU8(widths []uint) bool {
-	return len(widths) == 1 && widths[0] == 8
-}
 
 func (g *generator[W]) emitConversionHelpers(c *code) {
-	var anyU8, anyGeneric bool
-	//
 	c.commentf("===============================================================================")
 	c.commentf("Encoding / Decoding Helpers")
 	c.commentf("===============================================================================")
 	c.line("")
 	c.raw(conversionHelpers)
 	c.line("")
-	//
-	for _, m := range g.inputs {
-		if isSingleU8(m.dataWidths) {
-			anyU8 = true
-		} else {
-			anyGeneric = true
-		}
-	}
-
-	if anyU8 {
-		c.raw(decodeU8Helper)
-		c.line("")
-	}
-
-	if anyGeneric {
-		c.raw(genericDecodeBytes)
-		c.line("")
-	}
 }
 
 // emitMainHarness writes the package-main entry point.  It reads the inputs as
@@ -888,14 +775,7 @@ func (g *generator[W]) emitInputReader(c *code) {
 		c.line("{")
 		c.linef("rawInput, ok := raw[%q]", m.name)
 		c.linef(`if !ok { exit("decode: missing input %%q\n", %q) }`, m.name)
-		c.line("data, nbits := parseInput(rawInput)")
-		//
-		if isSingleU8(m.dataWidths) {
-			c.linef("%s = decodeU8(data, nbits)", m.varName)
-		} else {
-			c.linef("%s = decodeBytes(data, nbits, %s)", m.varName, widthsLiteral(m.dataWidths))
-		}
-
+		c.linef("decode_%s(rawInput)", sanitize(m.name))
 		c.linef("delete(raw, %q)", m.name)
 		c.line("}")
 	}
@@ -904,6 +784,9 @@ func (g *generator[W]) emitInputReader(c *code) {
 	c.line(`exit("decode: unknown input %q\n", name)`)
 	c.line("}")
 	c.line("}")
+	c.line("")
+	// Write memory decoders
+	g.emitMemoryDecoders(c)
 }
 
 // emitOutputWriter emits writeOutputs(), which writes the output memories to
@@ -917,7 +800,7 @@ func (g *generator[W]) emitOutputWriter(c *code) {
 	c.line("enc := map[string]string{}")
 	// write outputs
 	for _, m := range g.outputs {
-		c.linef(`enc[%q] = hexString(encodeBytes(%s, %s))`, m.name, m.varName, widthsLiteral(m.dataWidths))
+		c.linef(`enc[%q] = hexString(encode_%s())`, m.name, sanitize(m.name))
 	}
 	//
 	if g.config.Json {
@@ -937,6 +820,9 @@ func (g *generator[W]) emitOutputWriter(c *code) {
 	}
 	//
 	c.line("}")
+	c.line("")
+	// Write memory encoders
+	g.emitMemoryEncoders(c)
 	//
 	if !g.config.Json {
 		g.emitPacketWriter(c)
@@ -1028,6 +914,7 @@ func (g *generator[W]) emitCheckpointWriter(c *code) {
 	c.line("checkpointBuffer = buf")
 	c.line("}")
 	//
+	g.emitBinaryCheckpointWriters(c)
 	g.emitCheckpointWriterHelpers(c)
 }
 
@@ -1038,19 +925,16 @@ func (g *generator[W]) emitCheckpointWriter(c *code) {
 // threaded stamp-in inputs (see ThreadTimestamps): Restore refills the whole
 // input frame from these bytes and, hence, expects the stamps to be present.
 func (g *generator[W]) emitCheckpointArgs(c *code, fn *descFunction[W]) {
-	var native = lword.ByteWidth(g.program.Field().BandWidth)
-	//
 	c.line("var args []byte")
 	//
 	for i := range fn.NumInputs() {
 		var (
 			r = fn.Register(regId(i))
-			n = cellByteWidth(r, native)
 			l = g.limbOf(fn, regId(i))
 		)
 		//
 		c.commentf("argument %q", r.Name())
-		c.linef("args = encodeCell(args, %s, %d)", l.reg, n)
+		c.linef("args = append%d(args, %s(%s))", g.byteWidthOf(r), g.dataTypeOf(r), l.reg)
 	}
 }
 
@@ -1063,6 +947,65 @@ func (g *generator[W]) emitBootCheckpoint(c *code) {
 	//
 	c.commentf("boot checkpoint (main has no arguments, hence nil)")
 	c.linef("writeCheckpoint(%d, nil, 0)", mid)
+}
+
+func (g *generator[W]) emitCheckpointWriterHelpers(c *code) {
+	// reserve ensures buf has capacity for n more bytes (a single, exact growth,
+	// avoiding append's doubling and its intermediate copies).
+	c.line("func reserve(buf []byte, n int) []byte {")
+	c.line("if cap(buf)-len(buf) < n {")
+	c.line("grown := make([]byte, len(buf), len(buf)+n)")
+	c.line("copy(grown, buf)")
+	c.line("return grown")
+	c.line("}")
+	c.line("return buf")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append8(buf []byte, val uint8) []byte {")
+	c.line("return append(buf,val)")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append16(buf []byte, val uint16) []byte {")
+	c.line("return binary.BigEndian.AppendUint16(buf,val)")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append24(buf []byte, val uint32) []byte {")
+	c.line("buf = append(buf,uint8(val>>16))")
+	c.line("return binary.BigEndian.AppendUint16(buf,uint16(val))")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append32(buf []byte, val uint32) []byte {")
+	c.line("return binary.BigEndian.AppendUint32(buf,val)")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append40(buf []byte, val uint64) []byte {")
+	c.line("buf = append(buf,uint8(val>>32))")
+	c.line("return binary.BigEndian.AppendUint32(buf,uint32(val))")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append48(buf []byte, val uint64) []byte {")
+	c.line("buf = binary.BigEndian.AppendUint32(buf,uint32(val>>16))")
+	c.line("return binary.BigEndian.AppendUint16(buf,uint16(val))")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append56(buf []byte, val uint64) []byte {")
+	c.line("buf = binary.BigEndian.AppendUint32(buf,uint32(val>>24))")
+	c.line("buf = binary.BigEndian.AppendUint16(buf,uint16(val>>8))")
+	c.line("return append(buf,uint8(val))")
+	c.line("}")
+	c.line("")
+	//
+	c.line("func append64(buf []byte, val uint64) []byte {")
+	c.line("return binary.BigEndian.AppendUint64(buf,val)")
+	c.line("}")
+	c.line("")
 }
 
 func (g *generator[W]) emitCheckpointWriterMemories(c *code) {
@@ -1081,184 +1024,12 @@ func (g *generator[W]) emitCheckpointWriterMemories(c *code) {
 	c.linef("buf = binary.BigEndian.AppendUint32(buf, %d)", len(memories))
 	//
 	for _, m := range memories {
-		widths := widthsLiteral(g.cellByteWidths(m))
+		var name = sanitize(m.name)
 		//
 		c.commentf("memory %q", m.name)
 		//
-		switch m.role {
-		case pagedScratch:
-			rows := pagedPageSize / uint64(len(m.geom.DataRegisters()))
-			c.linef("buf = encodePaged(buf, %d, %s, %d, %s)", m.id, m.varName, rows, widths)
-		case ramScratch:
-			c.linef("buf = encodeMemory(buf, %d, %s, %s)", m.id, m.varName, widths)
-		default:
-			c.linef("buf = encodeMemory(buf, %d, RamPage{%s, nil}, %s)", m.id, m.varName, widths)
-		}
+		c.linef("buf = checkpoint_%s(buf)", name)
 	}
-}
-
-func (g *generator[W]) emitCheckpointWriterHelpers(c *code) {
-	c.commentf("===============================================================================")
-	c.commentf("Checkpoint Encoders")
-	c.commentf("===============================================================================")
-	// encodeCell appends v big endian in exactly n bytes: the low n bytes of its
-	// 8-byte encoding, preceded by zero padding when n exceeds 8 (wide or native
-	// registers), in one append rather than one per byte.
-	c.line("")
-	c.line("func encodeCell(buf []byte, v uint64, n uint) []byte {")
-	c.line("var tmp [8]byte")
-	c.line("binary.BigEndian.PutUint64(tmp[:], v)")
-	c.line("for ; n > 8; n-- {")
-	c.line("buf = append(buf, 0)")
-	c.line("}")
-	c.line("return append(buf, tmp[8-n:]...)")
-	c.line("}")
-	c.line("")
-	// pageBytes returns the encoded size of the given number of cells packed round
-	// robin with the given widths (whole rows, plus a trailing partial row).
-	c.line("func pageBytes(cells int, widths []uint) uint {")
-	c.line("var row uint")
-	c.line("for _, w := range widths {")
-	c.line("row += w")
-	c.line("}")
-	c.line("n := uint(cells/len(widths)) * row")
-	c.line("for _, w := range widths[:cells%len(widths)] {")
-	c.line("n += w")
-	c.line("}")
-	c.line("return n")
-	c.line("}")
-	c.line("")
-	// encodePage appends one checkpoint page: u64 address, u32 len(data), data
-	// (cells packed big endian using widths[i % len(widths)] bytes for cell i),
-	// u32 len(stamps) and the row stamps (one u64 per row; none for memories
-	// which do not track timestamps, i.e. ROMs and WOMs).  The buffer is grown
-	// once up front, so the per-cell appends never reallocate.
-	c.line("func encodePage(buf []byte, address uint64, page RamPage, widths []uint) []byte {")
-	c.line("n := pageBytes(len(page.data), widths)")
-	c.line("buf = reserve(buf, 8+4+int(n)+4+8*len(page.stamps))")
-	c.line("buf = binary.BigEndian.AppendUint64(buf, address)")
-	c.line(`if n > math.MaxUint32 { exit("checkpoint: page size exceeds 32bits (%d)\n",n)}`)
-	c.line("buf = binary.BigEndian.AppendUint32(buf, uint32(n))")
-	c.line("for i, v := range page.data {")
-	c.line("buf = encodeCell(buf, v, widths[i%len(widths)])")
-	c.line("}")
-	c.line("buf = binary.BigEndian.AppendUint32(buf, uint32(len(page.stamps)))")
-	c.line("for _, v := range page.stamps {")
-	c.line("buf = binary.BigEndian.AppendUint64(buf, v)")
-	c.line("}")
-	c.line("return buf")
-	c.line("}")
-	c.line("")
-	// reserve ensures buf has capacity for n more bytes (a single, exact growth,
-	// avoiding append's doubling and its intermediate copies).
-	c.line("func reserve(buf []byte, n int) []byte {")
-	c.line("if cap(buf)-len(buf) < n {")
-	c.line("grown := make([]byte, len(buf), len(buf)+n)")
-	c.line("copy(grown, buf)")
-	c.line("return grown")
-	c.line("}")
-	c.line("return buf")
-	c.line("}")
-	c.line("")
-	// encodeMemory appends one memory header (u16 module, u64 clock) followed by
-	// a single page at address zero holding all cells (and row stamps, if any).
-	c.line("func encodeMemory(buf []byte, mid uint16, page RamPage, widths []uint) []byte {")
-	c.commentf("module identifier")
-	c.line("buf = binary.BigEndian.AppendUint16(buf, mid)")
-	c.commentf("timestamp")
-	c.line("buf = binary.BigEndian.AppendUint64(buf, maxStampInPage(page))")
-	c.commentf("page count")
-	c.line("buf = binary.BigEndian.AppendUint32(buf, 1)")
-	c.line("return encodePage(buf, 0, page, widths)")
-	c.line("}")
-	c.line("")
-	//
-	if len(g.prams) > 0 {
-		// encodePaged is as encodeMemory, but with one page per allocated page of a
-		// paged memory, addressed by its first row (rows is rows per page).
-		c.line("func encodePaged(buf []byte, mid uint16, pages []RamPage," +
-			"rowsPerPage uint64, widths []uint) []byte {")
-		c.line("var n uint32")
-		c.line("for _, p := range pages {")
-		c.line("if p.data != nil {")
-		c.line("n++")
-		c.line("}")
-		c.line("}")
-		c.commentf("module identifier")
-		c.line("buf = binary.BigEndian.AppendUint16(buf, mid)")
-		c.commentf("timestamp")
-		c.line("buf = binary.BigEndian.AppendUint64(buf, maxStampInPages(pages))")
-		c.commentf("page count")
-		c.line("buf = binary.BigEndian.AppendUint32(buf, n)")
-		c.line("for i, p := range pages {")
-		c.line("if p.data != nil {")
-		c.line("buf = encodePage(buf, uint64(i)*rowsPerPage, p, widths)")
-		c.line("}")
-		c.line("}")
-		c.line("return buf")
-		c.line("}")
-		c.line("")
-		// maxStampInPages is as maxStampInPage, but across every page of a paged
-		// memory.
-		c.line("func maxStampInPages(pages []RamPage) uint64 {")
-		c.line("var stamp uint64 = 0")
-		c.commentf("Iterate every page")
-		c.line("for _, page := range pages {")
-		c.line("stamp = max(stamp,maxStampInPage(page))")
-		c.line("}")
-		c.line("return stamp")
-		c.line("}")
-		c.line("")
-	}
-	// maxStampInPage returns the largest row stamp of a page (zero when it has
-	// none, i.e. for memories which keep no timestamps).
-	c.line("func maxStampInPage(page RamPage) uint64 {")
-	c.line("var stamp uint64 = 0")
-	c.commentf("Iterate every stamp")
-	c.line("for _, ith := range page.stamps {")
-	c.line("stamp = max(stamp, ith)")
-	c.line("}")
-	c.line("return stamp")
-	c.line("}")
-	c.line("")
-}
-
-// cellByteWidths returns, for each data lane of the given memory, the number
-// of bytes used to encode one cell of that lane in a checkpoint page.
-func (g *generator[W]) cellByteWidths(info memInfo[W]) []uint {
-	var (
-		regs   = info.geom.DataRegisters()
-		native = lword.ByteWidth(g.program.Field().BandWidth)
-		widths = make([]uint, len(regs))
-	)
-	//
-	for i, r := range regs {
-		widths[i] = cellByteWidth(r, native)
-	}
-	//
-	return widths
-}
-
-// cellByteWidth returns the number of bytes used to encode one cell of the
-// given register in a checkpoint.  This mirrors interpreter.Pack: the
-// register's bytewidth or, for native registers, that of the field's bandwidth
-// (given here as native).
-func cellByteWidth[W word.Word[W]](r descriptor.Register[W], native uint) uint {
-	if r.IsNative() {
-		return native
-	}
-	//
-	return lword.ByteWidth(r.Bitwidth().Unwrap())
-}
-
-// widthsLiteral renders a Go []uint literal of data-line bit-widths.
-func widthsLiteral(widths []uint) string {
-	parts := make([]string, len(widths))
-	for i, w := range widths {
-		parts[i] = fmt.Sprintf("%d", w)
-	}
-
-	return "[]uint{" + strings.Join(parts, ", ") + "}"
 }
 
 // ===========================================================================
@@ -1646,9 +1417,9 @@ func widthOf[W word.Word[W]](r descriptor.Register[W]) uint {
 // regWidth returns the width of a function's register (see widthOf).  Register
 // splitting caps every integer register at the machine word's register width
 // and, hence, at 64 bits (see maxRegisterWidth).
-func (g *generator[W]) regWidth(fn *descFunction[W], id regId) uint {
+func (g *generator[W]) regWidth(rmap descriptor.RegisterMap[W], id regId) uint {
 	var (
-		r = fn.Register(id)
+		r = rmap.Register(id)
 		w = widthOf(r)
 	)
 
@@ -1704,7 +1475,12 @@ func hasNativeDataLine[W word.Word[W]](info memInfo[W]) bool {
 }
 
 func (g *generator[W]) classifyMemory(m *descriptor.Memory[W]) (memInfo[W], error) {
-	info := memInfo[W]{name: m.Name(), varName: g.uniqueName("zkc_" + sanitize(m.Name())), geom: *m}
+	info := memInfo[W]{
+		name:    m.Name(),
+		varName: g.uniqueName("zkc_" + sanitize(m.Name())),
+		geom:    *m,
+		fields:  cellFieldNames(m.Registers()),
+	}
 	// All memory traffic moves through uint64 cells.  The registers are
 	// concatenated into a fresh slice since appending to the address registers
 	// would write into the (shared) program being compiled.
@@ -1729,7 +1505,6 @@ func (g *generator[W]) classifyMemory(m *descriptor.Memory[W]) (memInfo[W], erro
 		info.role = sromStatic
 
 		info.contents = toU64s(m.StaticContents())
-		info.elemType = staticElemType(info.contents)
 	case m.IsPaged():
 		info.role = pagedScratch
 	case m.IsReadOnly():
@@ -1756,58 +1531,6 @@ func toU64s[W word.Word[W]](words []W) []uint64 {
 	return out
 }
 
-// sromLiteral renders a compact, fixed-size static-memory literal.  A fixed
-// array ([...]) lets the Go compiler drop bounds checks when the index is
-// provably in range, and the narrowest Go type covering every baked value keeps
-// large ROMs small (reads explicitly widen back to the VM's uint64 cell type).
-func sromLiteral[W word.Word[W]](info memInfo[W]) string {
-	elem := info.elemType
-	if len(info.contents) == 0 {
-		return "[...]" + elem + "{}"
-	}
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "[...]%s{\n", elem)
-
-	const valuesPerLine = 8
-	for i, v := range info.contents {
-		if i%valuesPerLine == 0 {
-			b.WriteString("\t")
-		}
-
-		fmt.Fprintf(&b, "0x%x, ", v)
-
-		if i%valuesPerLine == valuesPerLine-1 || i == len(info.contents)-1 {
-			b.WriteString("\n")
-		}
-	}
-
-	b.WriteString("}")
-
-	return b.String()
-}
-
-// staticElemType is the narrowest unsigned Go type that holds every baked value.
-// Sizing from the actual contents (rather than the declared data-line width)
-// keeps the literal correct by construction and as small as the values allow.
-func staticElemType(contents []uint64) string {
-	var maxV uint64
-	for _, v := range contents {
-		maxV = max(maxV, v)
-	}
-
-	switch {
-	case maxV <= 0xff:
-		return "uint8"
-	case maxV <= 0xffff:
-		return "uint16"
-	case maxV <= 0xffffffff:
-		return "uint32"
-	default:
-		return "uint64"
-	}
-}
-
 // uniqueName reserves a sanitized identifier, suffixing on collision (distinct
 // ZkC names may sanitize to the same Go identifier).
 func (g *generator[W]) uniqueName(name string) string {
@@ -1822,6 +1545,37 @@ func (g *generator[W]) uniqueName(name string) string {
 			return candidate
 		}
 	}
+}
+
+// cellFieldNames returns the Go field name for each of a memory's registers
+// within its cell struct: the sanitized register name, suffixed on collision
+// (distinct ZkC names may sanitize to the same Go identifier).  A name which
+// cannot be used as is gains a leading underscore: one which is not a Go
+// identifier (empty, leading digit, keyword), the blank identifier, or one
+// shaped like a register local ("r3"), which usedRegisters would mistake for a
+// use of that local.
+func cellFieldNames[W word.Word[W]](regs []descriptor.Register[W]) []string {
+	var (
+		names = make([]string, len(regs))
+		taken = map[string]bool{}
+	)
+
+	for i, r := range regs {
+		name := sanitize(r.Name().String())
+		for !token.IsIdentifier(name) || name == "_" || regRefPattern.MatchString(name) {
+			name = "_" + name
+		}
+
+		candidate := name
+		for n := 1; taken[candidate]; n++ {
+			candidate = fmt.Sprintf("%s_%d", name, n)
+		}
+
+		taken[candidate] = true
+		names[i] = candidate
+	}
+
+	return names
 }
 
 func sanitize(name string) string {
