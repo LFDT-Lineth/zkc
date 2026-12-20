@@ -28,8 +28,7 @@ type partSub[W word.Word[W]] struct {
 	targets  []RegisterId
 	sources  []RegisterId
 	constant W
-	// bitwidth is the width of this chunk's targets before a borrow line is
-	// appended.
+	// bitwidth excludes any sign bit or appended borrow on arithmetic chunks.
 	bitwidth uint16
 }
 
@@ -66,12 +65,14 @@ func Subtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], insn *
 // Check whether this subtraction actually requires splitting or not.  This is
 // important since, if it doesn't need splitting, then it doesn't need to be
 // broken up.
-// A subtraction requires splitting
-// - when a source register must be
-// - a constant is split only when it exceeds the register width and the target
-// is narrower than the bandwidth.
-// A constant subtraction immediate is split whenever it exceeds the register
-// width.
+// A subtraction requires splitting:
+//   - when a source register must be split, because it maps to more than one limb;
+//   - for a constant-subtraction (CSUB), when the immediate exceeds the register
+//     width (the minuend is split into register-width limbs), or when the target
+//     is wider than the bandwidth and so cannot be held in a single limb;
+//   - for a plain subtraction, when the constant exceeds the register width and
+//     the target is narrower than the bandwidth, or when the target is wider
+//     than the bandwidth and so cannot be held in a single limb.
 func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
 	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
 	//
@@ -80,8 +81,12 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 			return true
 		}
 	}
+	// Check if the target width exceeds the bandwidth and cannot be held in a single limb.
+	if bitwidth > mapping.BandWidth() {
+		return true
+	}
 	// A CSUB immediate is the minuend, so it is split into register-width limbs
-	// whenever it does not fit.
+	// whenever it does not fit
 	if insn.Op == bytecode.OP_CSUB {
 		return !insn.Constant.FitsWithin(mapping.RegisterWidth())
 	}
@@ -95,6 +100,10 @@ func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith
 }
 
 func requiresBreakup[W word.Word[W]](insn *bytecode.Arith[W]) bool {
+	if insn.Op == bytecode.OP_CSUB {
+		return len(insn.Source) >= 2
+	}
+	//
 	var hasConstant = insn.Constant.Cmp64(0) != 0
 	//
 	return len(insn.Source) > 2 || (len(insn.Source) == 2 && hasConstant)
@@ -142,8 +151,12 @@ func breakupSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W],
 			util.Cast[uint16](bitwidth))
 		// Split the addition
 		pre = Addition(nmapping, alloc, fakeAdd)
-		// create new subtraction
-		sub = bytecode.NewArith(bytecode.OP_CSUB, insn.Target, []bytecode.RegisterId{tmpReg}, insn.Constant, insn.Bitwidth)
+		// Use the original sources' range, which the temporary's width loses.
+		// CalculateCSubBitwidth includes the sign bit, but the operation width excludes it.
+		opWidth := descriptor.CalculateCSubBitwidth(insn.Source, insn.Constant, insn.Bitwidth, mapping).Unwrap() - 1
+		// create new subtraction with the original operation width
+		sub = bytecode.NewArith(bytecode.OP_CSUB, insn.Target, []bytecode.RegisterId{tmpReg}, insn.Constant,
+			util.Cast[uint16](opWidth))
 	} else {
 		// Determine bitwidth of temporary register
 		bitwidth = descriptor.CalculateAddBitwidth(insn.Source[1:], insn.Constant, mapping).Unwrap()
@@ -167,8 +180,11 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	// NOTE: by breaking up subtractions, we guarantee here that there at most
 	// two source limbs.
 	util.Assert(len(insn.Source) <= 2, "internal failure")
-	// Split into the initial set of chunks.
-	var chunks, context = initialiseSubChunks(mapping, alloc, insn.Target, insn.Source, insn.Constant)
+	// Compare the full target width with the operation width before splitting.
+	var (
+		hasSignedBit    = descriptor.HasSignedBit(mapping, insn.Bitwidth, insn.Target...)
+		chunks, context = initialiseSubChunks(mapping, alloc, insn.Target, insn.Source, insn.Constant, hasSignedBit)
+	)
 	// A zero assignment of the form "0 = a - b" (a zero-width target, two operands and
 	// no constant) asserts a == b.  Split limb-wise, this is exactly asserting a_i == b_i
 	// for every limb independently, which requires NO borrow chain — equal values have
@@ -179,11 +195,15 @@ func splitSubtraction[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], i
 	// for this case we leave the chunks as independent per-limb assertions.
 	if !isZeroDifference(mapping, insn) {
 		// Next, add borrow lines as needed
-		chunks = insertSubBorrowLines(alloc, chunks)
+		chunks = insertSubBorrowLines(alloc, chunks, hasSignedBit)
 	}
 	// Handle CSUB case
 	if insn.Op == bytecode.OP_CSUB {
-		return append(array.Map(chunks, csubAssignment[W]), context...)
+		codes := array.Map(chunks, func(_ uint, chunk partSub[W]) Bytecode[W] {
+			return csubAssignment(alloc, chunk)
+		})
+		//
+		return append(codes, context...)
 	}
 	// Convert chunks into assignments
 	return append(array.Map(chunks, subAssignment[W]), context...)
@@ -211,7 +231,7 @@ func isZeroDifference[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[
 // least-significant-first chunks, then assigns target limbs to each chunk
 // according to the number of bits the corresponding RHS can produce.
 func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W],
-	targets, sources []RegisterId, constant W) ([]partSub[W], []Bytecode[W]) {
+	targets, sources []RegisterId, constant W, hasSignedBit bool) ([]partSub[W], []Bytecode[W]) {
 	//
 	var (
 		zero W
@@ -236,8 +256,14 @@ func initialiseSubChunks[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W]
 			rhs = lazy.IfDefault(i < nChunks, lazy.Read(i, matrix.chunks))
 			c   = lazy.IfDefault(i < nConstants, lazy.Read(i, constants))
 		)
+
+		chunkBitwidth := chunkBitwidth(alloc, lhs)
+		// Exclude the sign bit from the chunk width only in the chunk that consumes the last target limb.
+		if stack.Size() == 0 && chunkBitwidth > 0 && hasSignedBit {
+			chunkBitwidth--
+		}
 		//
-		codes = append(codes, partSub[W]{lhs, mapSubRhs(rhs, alloc), c, chunkBitwidth(alloc, lhs)})
+		codes = append(codes, partSub[W]{lhs, mapSubRhs(rhs, alloc), c, chunkBitwidth})
 	}
 	// Handle overhangs.  This arises e.g. when assigning a small constant to a
 	// wide target register.
@@ -271,13 +297,23 @@ func mapSubRhs[W word.Word[W]](rhs []util.Option[RegisterId], alloc Allocator[W]
 // and spliced into the current chunk's LHS and the next chunk's RHS.  The final
 // chunk is skipped since its overflow represents the top bits with no successor
 // to absorb it.
-func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W]) []partSub[W] {
+//
+// If the final chunk holds only the sign bit, the preceding chunk writes its
+// borrow directly to the sign register and the final chunk is removed for efficiency.
+func insertSubBorrowLines[W word.Word[W]](alloc Allocator[W], chunks []partSub[W], hasSignedBit bool) []partSub[W] {
 	//
 	for i := range len(chunks) {
 		// u1 borrow lines are always required for subtraction.
 		if i+1 < len(chunks) {
+			// For the last but one chunk, reuse the sign register as the final borrow
+			// only if it occupies its own chunk.
+			if i == len(chunks)-2 && hasSignedBit && isStandaloneBitChunk(chunks[i+1]) {
+				chunks[i].targets = append(chunks[i].targets, chunks[i+1].targets[0])
+				// Drop the last chunk, as it was combined into the previous chunk.
+				return chunks[:i+1]
+			}
+			// Otherwise, allocate a new borrow line with name "b$N"
 			var (
-				// allocate new borrow line
 				borrow = alloc.Allocate("b", util.Some[uint](1))
 			)
 			// insert borrow line
@@ -301,14 +337,31 @@ func subAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
 	return bytecode.SubVecConst(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
 }
 
-// csubAssignment lowers a chunk back into a concrete unsigned constantMinusVector
-// instruction.
-func csubAssignment[W word.Word[W]](_ uint, chunk partSub[W]) Bytecode[W] {
+// csubAssignment lowers a constant subtraction chunk into bytecode.
+func csubAssignment[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) Bytecode[W] {
 	var zero W
 	// Check for non-subtraction case
 	if len(chunk.sources) == 0 {
 		return bytecode.LoadConstVec(chunk.targets, zero, chunk.bitwidth)
 	}
+	// If the target is only the sign bit, -sign = 0 - high - borrow, so sign = high + borrow.
+	if isZeroMinuendSignChunk(alloc, chunk) {
+		return bytecode.AddVec[W](chunk.targets, chunk.sources, 1)
+	}
 	// Done
 	return bytecode.ConstSubVec(chunk.targets, chunk.sources, chunk.constant, chunk.bitwidth)
+}
+
+// isZeroMinuendSignChunk reports whether a CSUB chunk has a zero minuend
+// and targets only the sign bit, with no magnitude bits.
+func isZeroMinuendSignChunk[W word.Word[W]](alloc Allocator[W], chunk partSub[W]) bool {
+	return chunk.bitwidth == 0 && len(chunk.targets) == 1 && chunk.constant.Cmp64(0) == 0 &&
+		chunkBitwidth(alloc, chunk.targets) == 1
+}
+
+// isStandaloneBitChunk reports whether the chunk has a single one-bit target,
+// no source registers and a zero constant.
+func isStandaloneBitChunk[W word.Word[W]](chunk partSub[W]) bool {
+	return chunk.bitwidth == 1 && len(chunk.targets) == 1 &&
+		len(chunk.sources) == 0 && chunk.constant.Cmp64(0) == 0
 }

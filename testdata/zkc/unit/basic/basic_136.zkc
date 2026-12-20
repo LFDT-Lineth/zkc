@@ -1,0 +1,10 @@
+pub input data(addr:u8) -> (word:u16)
+pub output out(addr:u8) -> (word:u17)
+
+// Widening the result from u16 to u17 gives r an implicit sign bit.
+// On GF_8209, the final u1 limb must hold the borrow when x > 3.
+fn main() {
+    var x:u16 = data[0]
+    var r:u17 = (3 - x) as u17
+    out[0] = r
+}
