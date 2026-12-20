@@ -259,6 +259,11 @@ func LimbWidths(maxWidth uint, regWidth uint) []uint {
 	return descriptor.LimbWidths(maxWidth, regWidth)
 }
 
+// HasSignedBit reports whether the targets widen the operation with a trailing u1.
+func HasSignedBit[W word.Word[W]](env descriptor.RegisterMap[W], opWidth uint16, targets ...RegisterId) bool {
+	return descriptor.HasSignedBit(env, opWidth, targets...)
+}
+
 // ============================================================================
 // Bytecode construction
 // ============================================================================

@@ -1,0 +1,13 @@
+pub input data(addr:u8) -> (word:u14)
+pub output out(addr:u8) -> (word:u15)
+
+// The cast widens x to u15, but the subtraction result is not widened.
+// The explicitly declared u1 hi is the top bit of the unsigned result,
+// not a borrow register. For x > 3, the subtraction must fail on underflow.
+fn main() {
+    var x:u14 = data[0]
+    var hi:u1
+    var lo:u14
+    hi::lo = 3 - (x as u15)
+    out[0] = hi::lo
+}

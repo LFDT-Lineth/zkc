@@ -20,6 +20,30 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/word"
 )
 
+// HasSignedBit reports whether the targets are wider than the
+// operation width and end in a u1
+//
+// Example:
+//
+// b::w = (v as u17) - 1 with v u16 and b a u1
+// The operation width is 17, the target width is 17
+// b is the top bit of the unsigned result, not a sign bit.
+//
+// b::w = (v - 1) as u17 with v u16 and b a u1
+// The operation width is 16 and widens to 17 to fit the target width.
+// b is a sign bit.
+func HasSignedBit[W word.Word[W]](mapping RegisterMap[W], opWidth uint16, targets ...RegisterId) bool {
+	if len(targets) == 0 {
+		return false
+	}
+	//
+	lastTarget := mapping.Register(targets[len(targets)-1])
+	// Check if the operation is widened to fit the targets
+	isWidened := BitwidthOf(mapping, targets...).Unwrap() > uint(opWidth)
+	//
+	return lastTarget.Bitwidth().UnwrapOr(0) == 1 && isWidened
+}
+
 // HasNativeRegisterId checks whether a given set of registers contains at least
 // one native register.
 func HasNativeRegisterId[W word.Word[W]](regs []RegisterId, mapping RegisterMap[W]) bool {
@@ -265,7 +289,7 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 		if i < uint(len(padding)) {
 			ith_padding = padding[i]
 		}
-		// construct limt
+		// Construct the limb.
 		limbs = append(limbs, bytecode.NewRegister(r.Kind(), ith_name, util.Some(ith_width), ith_padding))
 		//
 		bitwidth -= ith_width
