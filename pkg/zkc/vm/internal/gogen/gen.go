@@ -453,6 +453,8 @@ func (g *generator[W]) emitFile(c *code, order []uint, bodies map[uint]*code) er
 	g.emitShiftHelpers(c)
 	g.emitWideIntHelper(c)
 	g.emitModPHelpers(c)
+	//
+	return nil
 }
 
 func (g *generator[W]) emitImports(c *code) {
@@ -1407,9 +1409,9 @@ func widthOf[W word.Word[W]](r descriptor.Register[W]) uint {
 // regWidth returns the width of a function's register (see widthOf).  Register
 // splitting caps every integer register at the machine word's register width
 // and, hence, at 64 bits (see maxRegisterWidth).
-func (g *generator[W]) regWidth(fn *descFunction[W], id regId) uint {
+func (g *generator[W]) regWidth(rmap descriptor.RegisterMap[W], id regId) uint {
 	var (
-		r = fn.Register(id)
+		r = rmap.Register(id)
 		w = widthOf(r)
 	)
 

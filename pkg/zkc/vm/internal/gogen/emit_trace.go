@@ -125,32 +125,78 @@ func (g *generator[W]) emitTraceTypes(c *code) error {
 	c.commentf("Tracing")
 	c.commentf("===============================================================================")
 	// Emit data types
-	for _, m := range g.program.Modules() {
-		if f, ok := m.(*descFunction[W]); ok {
-			if err := g.emitFunctionTraceTypes(c, f); err != nil {
+	for _, mod := range g.program.Modules() {
+		if f, ok := mod.(*descriptor.Function[W]); ok {
+			if err := g.emitFunctionTraceType(c, f); err != nil {
+				return err
+			}
+		} else if m, ok := mod.(*descriptor.Memory[W]); ok {
+			if err := g.emitMemoryTraceType(c, m); err != nil {
 				return err
 			}
 		}
 	}
 	// Emit global variavbles
-	for _, m := range g.program.Modules() {
-		if f, ok := m.(*descFunction[W]); ok {
-			g.emitFunctionTraceVars(c, f)
+	for _, mod := range g.program.Modules() {
+		var modName string
+		//
+		if f, ok := mod.(*descriptor.Function[W]); ok {
+			modName = f.Name()
+		} else if m, ok := mod.(*descriptor.Memory[W]); ok {
+			modName = m.Name()
+		} else {
+			continue
 		}
+		//
+		var sanName = sanitize(modName)
+		c.linef("// trace data for function \"%s\"", modName)
+		c.linef("var tdata_%s []trow_%s", sanName, sanName)
 	}
 	//
 	return nil
 }
 
-func (g *generator[W]) emitFunctionTraceTypes(c *code, fn *descFunction[W]) error {
+func (g *generator[W]) emitFunctionTraceType(c *code, fn *descFunction[W]) error {
 	var name = sanitize(fn.Name())
 	//
 	c.linef("// trace row for function \"%s\"", fn.Name())
 	c.linef("type trow_%s struct {", name)
-	// Iterate all registers
-	for i, r := range fn.Registers() {
+	// Emit all register types
+	if err := g.emitRegisterTraceTypes(c, fn); err != nil {
+		return err
+	}
+	// Emit control lines?
+	// Done
+	c.line("}")
+	c.line("")
+	//
+	return nil
+}
+
+func (g *generator[W]) emitMemoryTraceType(c *code, mem *descriptor.Memory[W]) error {
+	var name = sanitize(mem.Name())
+	//
+	c.linef("// trace row for function \"%s\"", mem.Name())
+	c.linef("type trow_%s struct {", name)
+	// Emit stamps
+	g.emitMemoryStampTypes(c, mem)
+	// Emit address / data lines
+	if err := g.emitRegisterTraceTypes(c, mem); err != nil {
+		return err
+	}
+	// Emit control lines
+
+	c.line("}")
+	c.line("")
+	//
+	return nil
+}
+
+func (g *generator[W]) emitRegisterTraceTypes(c *code, rmap descriptor.RegisterMap[W]) error {
+	// Iterate address and data lines
+	for i, r := range rmap.Registers() {
 		var (
-			l, err = g.limbOf(fn, regId(i))
+			l, err = g.limbOf(rmap, regId(i))
 			dt     = g.dataTypeOf(r)
 		)
 		// Sanity check errors
@@ -161,16 +207,18 @@ func (g *generator[W]) emitFunctionTraceTypes(c *code, fn *descFunction[W]) erro
 		c.linef("%s %s // %s ", l.lo(), dt, r.Name().String())
 	}
 	//
-	c.line("}")
-	c.line("")
-	//
 	return nil
 }
 
-func (g *generator[W]) emitFunctionTraceVars(c *code, fn *descFunction[W]) {
-	var name = sanitize(fn.Name())
-	c.linef("// trace data for function \"%s\"", fn.Name())
-	c.linef("var tdata_%s []trow_%s", name, name)
+func (g *generator[W]) emitMemoryStampTypes(c *code, mem *descriptor.Memory[W]) {
+	// var (
+	// 	// Determine maximum register width for target field
+	// 	maxWidth = g.program.Field().RegisterWidth
+	// 	// Split registers accordingly
+	// 	limbs = descriptor.LimbWidths(maxWidth, mem.StampWidth().Unwrap())
+	// )
+	// //
+	panic("todo")
 }
 
 func (g *generator[W]) dataTypeOf(r descriptor.Register[W]) string {

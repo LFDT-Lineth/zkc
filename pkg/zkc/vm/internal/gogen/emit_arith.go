@@ -605,8 +605,8 @@ type limb struct {
 	width uint
 }
 
-func (g *generator[W]) limbOf(fn *descFunction[W], id regId) limb {
-	return limb{id: id, reg: reg(id), width: g.regWidth(fn, id)}
+func (g *generator[W]) limbOf(rmap descriptor.RegisterMap[W], id regId) limb {
+	return limb{id: id, reg: reg(id), width: g.regWidth(rmap, id)}
 }
 
 // storeView models a store target: exactly one of single / limbs is set.  A
