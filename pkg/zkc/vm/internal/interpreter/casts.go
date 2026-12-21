@@ -135,13 +135,14 @@ func catCasts[W word.Word[W]](b *bytecode.Cat[W], regmap descriptor.RegisterMap[
 }
 
 func divCasts[W word.Word[W]](b *bytecode.DivMod[W], regmap descriptor.RegisterMap[W]) []Bytecode[W] {
-	var width util.Option[uint]
-	// Determine operation width
+	var width, quotient util.Option[uint]
+	// Determine operation width, and the (possibly tighter) quotient width.
 	if dividend := regmap.Register(b.Dividend); !dividend.IsNative() {
 		width = dividend.Bitwidth()
+		quotient = util.Some(descriptor.CalculateQuotientBitwidth(width.Unwrap(), b.Divisor))
 	}
 	// Add checks for quotient and remainder
-	checks := checkCast(regmap, width, b.Quotient)
+	checks := checkCast(regmap, quotient, b.Quotient)
 	// Done
 	return append(checks, checkCast(regmap, width, b.Remainder)...)
 }

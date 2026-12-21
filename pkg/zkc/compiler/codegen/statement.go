@@ -860,10 +860,13 @@ func (p *StmtCompiler) compileIntRem(args []Expr, bitwidth uint, mapping []uint,
 	// a zero divisor needs rejecting here.
 	if divisor.IsConstant() && divisor.AsConstant().Cmp64(0) == 0 {
 		p.errors = append(p.errors, p.srcmaps.SyntaxErrors(args[1], "division by zero")...)
+		//
+		return insns
 	}
 	// The unwanted quotient goes into a fresh scratch register, sized to the
-	// dividend (a quotient is never above it).
-	quotient := p.allocate(util.Some(bitwidth))
+	// largest quotient possible: the dividend's width for a register divisor,
+	// and width((2^width_dividend - 1) / cst) when the divisor is a constant.
+	quotient := p.allocate(util.Some(vm.QuotientBitwidth(bitwidth, divisor)))
 	//
 	return append(insns, vm.DivMod(quotient, target, value, divisor))
 }

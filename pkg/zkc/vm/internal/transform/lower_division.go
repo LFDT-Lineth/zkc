@@ -33,6 +33,15 @@ import (
 //	rw1 = r + w + 1
 //	0   = y - rw1            // written into a 0-width register: asserts y == r + w + 1
 //
+// A constant divisor c needs neither the hinted witness nor rw1 (see
+// expandDivModConst):
+//
+//	Hint{DIV_HINT, q, r, x, c}      // prover fills quotient and remainder
+//	qy  = q * c
+//	qyr = qy + r
+//	0   = x - qyr            // asserts x == q*c + r
+//	w   = (c-1) - r          // asserts r < c
+//
 // NOTE: this transform must run before LowerComparisons.
 func LowerDivisions[W Word[W]](program descriptor.Program[W]) descriptor.Program[W] {
 	out := slices.Clone(program.Modules())
@@ -63,9 +72,9 @@ func lowerDivisionFunction[W Word[W]](fn *Function[W]) *Function[W] {
 }
 
 // lowerDivisionCode replaces a DIVMOD bytecode with the hint+validation
-// sequence (see expandDivMod).  The hint produces both quotient and remainder,
-// matching the bytecode's two targets exactly, so a source-level "/%" shares a
-// single block for the pair.
+// sequence (see expandDivMod, or expandDivModConst for a constant divisor).
+// The hint produces both quotient and remainder, matching the bytecode's two
+// targets exactly, so a source-level "/%" shares a single block for the pair.
 func lowerDivisionCode[W Word[W]](b Bytecode[W], registers split.Allocator[W]) []Bytecode[W] {
 	dr, ok := b.(*bytecode.DivMod[W])
 	if !ok {
@@ -74,29 +83,68 @@ func lowerDivisionCode[W Word[W]](b Bytecode[W], registers split.Allocator[W]) [
 	//
 	var (
 		x  = dr.Dividend
-		y  = dr.Divisor
 		nX = registers.Register(x).Bitwidth().Unwrap()
-		nY = divisorWidth(y, registers)
+	)
+	// A constant divisor has a cheaper validation of its own.
+	if dr.Divisor.IsConstant() {
+		return expandDivModConst(dr.Quotient, dr.Remainder, x, dr.Divisor.AsConstant(), nX, registers)
+	}
+	//
+	var (
+		y  = dr.Divisor.AsRegister()
+		nY = registers.Register(y).Bitwidth().Unwrap()
 		w  = registers.Allocate("w", util.Some(nY))
 	)
 	//
 	return expandDivMod(dr.Quotient, dr.Remainder, w, x, y, nX, nY, registers)
 }
 
-// divisorWidth returns the bitwidth of the given divisor operand: the declared
-// register width for a register divisor, or the (minimal) width of the value
-// itself for a constant divisor.
-func divisorWidth[W Word[W]](y bytecode.Operand[W], registers split.Allocator[W]) uint {
-	if y.IsConstant() {
-		return uint(y.AsConstant().BigInt().BitLen())
-	}
+// expandDivModConst builds the hint+validation sequence for a division by the
+// (non-zero) constant c, given the quotient q and remainder r registers.  It
+// emits:
+//
+//	Hint{DIV_HINT, q, r, x, c}      // hint for quotient and remainder
+//	qy  = q * c
+//	qyr = qy + r
+//	0   = x - qyr                   // asserts x == q*c + r
+//	w   = (c-1) - r                 // asserts r <= c-1 (i.e. r < c)
+//
+// This differs from a register divisor in how the remainder is bounded, size of witness register,
+// and the use of CSUB.
+//
+// The divisor reaches the hint as a constant operand, which need not fit within
+// a machine word, so no register is ever allocated for it.
+func expandDivModConst[W Word[W]](q, r, x bytecode.RegisterId, c W, nX uint, registers split.Allocator[W],
+) []Bytecode[W] {
+	var (
+		zero   = word.Const64[W](0)
+		nC     = uint(c.BigInt().BitLen())
+		cm1, _ = c.Sub64(1)
+		qy     = registers.Allocate("qy", util.Some(nX))
+		qyr    = registers.Allocate("qy_plus_r", util.Some(nX))
+		w      = registers.Allocate("w", util.Some(nC))
+		z      = registers.ZeroRegister()
+		nX_bw  = util.Cast[uint16](nX)
+		nC_bw  = util.Cast[uint16](nC)
+	)
 	//
-	return registers.Register(y.AsRegister()).Bitwidth().Unwrap()
+	return []Bytecode[W]{
+		bytecode.NewIntrinsic(bytecode.DIV_HINT,
+			[]bytecode.RegisterVector{bytecode.NewRegisterVector(q), bytecode.NewRegisterVector(r)},
+			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), bytecode.NewConstantOperand(c)},
+			util.None[uint16]()),
+		bytecode.MulConst(qy, []bytecode.RegisterId{q}, c, nX_bw),
+		// TODO: see https://github.com/LFDT-Lineth/zkc/issues/2420
+		// once this is fixed, we can have r := x - qy directly.
+		bytecode.AddConst(qyr, []bytecode.RegisterId{qy, r}, zero, nX_bw),
+		bytecode.SubConst(z, []bytecode.RegisterId{x, qyr}, zero, nX_bw),
+		bytecode.ConstSub(w, []bytecode.RegisterId{r}, cm1, nC_bw),
+	}
 }
 
 // expandDivMod builds the shared hint+validation sequence for both INT_DIV and
-// INT_REM, given the (already allocated) quotient q, remainder r and range
-// witness w registers.  It emits:
+// INT_REM by a register divisor y, given the (already allocated) quotient q,
+// remainder r and range witness w registers.  It emits:
 //
 //	Hint{DIV_HINT, q, r, w, x, y}   // prover fills quotient, remainder and range witness
 //	qy  = q * y
@@ -112,7 +160,7 @@ func divisorWidth[W Word[W]](y bytecode.Operand[W], registers split.Allocator[W]
 // operands that borrow grows past the field register width.  A two-operand zero
 // assertion splits into independent per-limb equalities (see split.Subtraction),
 // which needs no borrows.
-func expandDivMod[W Word[W]](q, r, w, x bytecode.RegisterId, y bytecode.Operand[W], nX, nY uint,
+func expandDivMod[W Word[W]](q, r, w, x, y bytecode.RegisterId, nX, nY uint,
 	registers split.Allocator[W]) []Bytecode[W] {
 	var (
 		zero  = word.Const64[W](0)
@@ -123,28 +171,19 @@ func expandDivMod[W Word[W]](q, r, w, x bytecode.RegisterId, y bytecode.Operand[
 		z     = registers.ZeroRegister()
 		nX_bw = util.Cast[uint16](nX)
 		nY_bw = util.Cast[uint16](nY)
-
-		mulQY, subZ1 Bytecode[W]
 	)
-	//
-	if y.IsConstant() {
-		mulQY = bytecode.MulConst(qy, []bytecode.RegisterId{q}, y.AsConstant(), nX_bw)
-		subZ1 = bytecode.SubConst(z, []bytecode.RegisterId{rw1}, y.AsConstant(), nY_bw)
-	} else {
-		mulQY = bytecode.MulConst(qy, []bytecode.RegisterId{q, y.AsRegister()}, one, nX_bw)
-		subZ1 = bytecode.SubConst(z, []bytecode.RegisterId{y.AsRegister(), rw1}, zero, nY_bw)
-	}
 	//
 	return []Bytecode[W]{
 		bytecode.NewIntrinsic(bytecode.DIV_HINT,
 			[]bytecode.RegisterVector{
 				bytecode.NewRegisterVector(q), bytecode.NewRegisterVector(r), bytecode.NewRegisterVector(w),
 			},
-			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), y}, util.None[uint16]()),
-		mulQY,
+			[]bytecode.Operand[W]{bytecode.NewRegisterOperand[W](x), bytecode.NewRegisterOperand[W](y)},
+			util.None[uint16]()),
+		bytecode.MulConst(qy, []bytecode.RegisterId{q, y}, one, nX_bw),
 		bytecode.AddConst(qyr, []bytecode.RegisterId{qy, r}, zero, nX_bw),
 		bytecode.SubConst(z, []bytecode.RegisterId{x, qyr}, zero, nX_bw),
 		bytecode.AddConst(rw1, []bytecode.RegisterId{r, w}, one, nY_bw),
-		subZ1,
+		bytecode.SubConst(z, []bytecode.RegisterId{y, rw1}, zero, nY_bw),
 	}
 }

@@ -212,6 +212,13 @@ func NewComputedRegister[W word.Word[W]](name RegisterName, bitwidth util.Option
 	return descriptor.NewComputedRegister(name, bitwidth, padding)
 }
 
+// NewStampRegister constructs a stamp register descriptor of the given name and
+// bit-width.  A stamp register holds the timestamp of a read-write memory and
+// cannot be native; hence, this will panic if no bit-width is given.
+func NewStampRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
+	return descriptor.NewStampRegister(name, bitwidth, padding)
+}
+
 // NewInputRegister constructs an input register descriptor of the given name
 // and bit-width.  A bit-width of math.MaxUint yields a native (field) register,
 // which carries no fixed bit-width.
@@ -239,6 +246,14 @@ func IsSubtractWithBorrow[W word.Word[W]](code BytecodeArith[W], env descriptor.
 	}
 	//
 	return lhsBitwidth >= rhsBitwidth
+}
+
+// QuotientBitwidth determines the minimal bitwidth required to hold the
+// quotient of a dividend of the given bitwidth by the given divisor.  This is
+// the dividend's bitwidth for a register divisor, and is narrower for a
+// constant divisor.
+func QuotientBitwidth[W word.Word[W]](bitwidth uint, divisor Operand[W]) uint {
+	return descriptor.CalculateQuotientBitwidth(bitwidth, divisor)
 }
 
 // LimbWidths determines the limb widths which would be determined for a

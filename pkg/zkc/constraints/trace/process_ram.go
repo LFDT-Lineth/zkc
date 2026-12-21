@@ -22,10 +22,13 @@ import (
 
 // ramTraceLayout records the column offsets of a RAM trace row.  The order MUST
 // match constraints.computeRamLayout (the schema this trace is checked against):
-// [ADDRESS, VALUE_WRITTEN, EXEC, IS_WRITE, VALUE_READ, TIMESTAMP_WRITTEN,
 //
-//	TIMESTAMP_READ, TIMESTAMP_DELTA, TS_CARRY, EXEC_WRITE, EXEC_READ,
-//	TEMPORAL_TS, TEMPORAL_TS_CARRY].
+//	[ADDRESS, VALUE_WRITTEN, TIMESTAMP_WRITTEN, TIMESTAMP_READ,
+//	TIMESTAMP_DELTA, EXEC, IS_WRITE, VALUE_READ, TS_CARRY, EXEC_WRITE,
+//	EXEC_READ, TEMPORAL_TS, TEMPORAL_TS_CARRY]
+//
+// TIMESTAMP_WRITTEN is the memory's own stamp register(s), rather than a
+// synthetic column.
 type ramTraceLayout struct {
 	nAddr, nData, nStamp                   int
 	valueWritten, exec, isWrite, valueRead int
@@ -42,13 +45,13 @@ func newRamTraceLayout(nAddr, nData, nStamp int) ramTraceLayout {
 	// address occupies [0, nAddr); value-written [nAddr, nAddr+nData).
 	l.valueWritten = nAddr
 	base := nAddr + nData
-	l.exec = base
-	l.isWrite = base + 1
-	l.valueRead = base + 2
-	l.tsWritten = l.valueRead + nData
+	l.tsWritten = base
 	l.tsRead = l.tsWritten + nStamp
 	l.tsDelta = l.tsRead + nStamp
-	l.tsCarry = l.tsDelta + nStamp
+	l.exec = l.tsDelta + nStamp
+	l.isWrite = l.exec + 1
+	l.valueRead = l.isWrite + 1
+	l.tsCarry = l.valueRead + nData
 	l.execWrite = l.tsCarry + (nStamp - 1)
 	l.execRead = l.execWrite + 1
 	l.temporalTs = l.execRead + 1
@@ -71,15 +74,19 @@ type ramAccess[W Word[W]] struct {
 }
 
 // InitReadWriteMemory initialises a trace module for a RandomAccessMemory.
-func initReadWriteMemory[W Word[W], F Element[F]](cfg field.Config, m vm.Memory[W]) (module *trace.ModuleBuilder[F]) {
+func initReadWriteMemory[W Word[W], F Element[F]](m vm.Memory[W]) (module *trace.ModuleBuilder[F]) {
 	var (
 		regs = array.Map(m.Registers(), toTraceRegister)
-		// Timestamp limb widths, most-significant first: the memory's declared
-		// timestamp width splits exactly as on the constraint side
-		// (constraints.computeRamLayout).
-		tsWidths = array.Reverse(vm.LimbWidths(cfg.RegisterWidth, m.StampWidth().Unwrap()))
+		// Extract timestamp bitwidths, most-significant first.
+		tsWidths = array.Map(m.Stamps(), func(_ uint, r vm.Register[W]) uint { return r.Bitwidth().Unwrap() })
 		u1       = util.Some[uint](1)
 	)
+	// TIMESTAMP_READ / DELTA (TIMESTAMP_WRITTEN is the memory's stamp register).
+	for _, prefix := range []string{RAM_TS_READ_PREFIX, RAM_TS_DELTA_PREFIX} {
+		for k, w := range tsWidths {
+			regs = append(regs, trace.NewColumnDescriptor(RamLimbName(prefix, uint(k)), util.Some(w)))
+		}
+	}
 	// EXEC, IS_WRITE.
 	regs = append(regs,
 		trace.NewColumnDescriptor(RAM_EXEC_NAME, u1),
@@ -88,12 +95,6 @@ func initReadWriteMemory[W Word[W], F Element[F]](cfg field.Config, m vm.Memory[
 	// VALUE_READ (same widths as the data lanes, native included).
 	for j, r := range m.DataRegisters() {
 		regs = append(regs, trace.NewColumnDescriptor(RamLimbName(RAM_VALUE_READ_PREFIX, uint(j)), r.Bitwidth()))
-	}
-	// TIMESTAMP_WRITTEN / READ / DELTA.
-	for _, prefix := range []string{RAM_TS_WRITTEN_PREFIX, RAM_TS_READ_PREFIX, RAM_TS_DELTA_PREFIX} {
-		for k, w := range tsWidths {
-			regs = append(regs, trace.NewColumnDescriptor(RamLimbName(prefix, uint(k)), util.Some(w)))
-		}
 	}
 	// TS_CARRY (one fewer than the timestamp's limbs; 1-bit).
 	for k := uint(1); k < uint(len(tsWidths)); k++ {
@@ -120,15 +121,15 @@ func initReadWriteMemory[W Word[W], F Element[F]](cfg field.Config, m vm.Memory[
 // row per logical access (grouped from the per-lane access log), in access order,
 // preceded by a padding row.  Column order follows constraints.computeRamLayout.
 func traceReadWriteMemory[W Word[W], F Element[F]](m vm.RuntimeReadWriteMemory[W], module *trace.ModuleBuilder[F],
-	cfg field.Config, scratch []F) {
+	scratch []F) {
 	//
 	var (
-		geometry = m.Descriptor()
-		addrRegs = geometry.AddressRegisters()
-		nAddr    = int(geometry.NumInputs())
-		nData    = int(geometry.NumOutputs())
-		// Timestamp limb widths, most-significant first (matches computeRamLayout).
-		tsWidths = array.Reverse(vm.LimbWidths(cfg.RegisterWidth, geometry.StampWidth().Unwrap()))
+		desc     = m.Descriptor()
+		addrRegs = desc.AddressRegisters()
+		nAddr    = int(desc.NumInputs())
+		nData    = int(desc.NumOutputs())
+		// Extract timestamp bitwidths, most-significant first.
+		tsWidths = array.Map(desc.Stamps(), func(_ uint, r vm.Register[W]) uint { return r.Bitwidth().Unwrap() })
 		layout   = newRamTraceLayout(nAddr, nData, len(tsWidths))
 		accesses = groupRamAccesses(m.AccessLog(), nData)
 		//

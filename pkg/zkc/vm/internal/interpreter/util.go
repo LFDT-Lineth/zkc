@@ -46,13 +46,9 @@ func LoadWideWord[W word.Word[W]](regs []descriptor.Register[W], iter *encoding.
 		cur                       uint64
 		off                       uint
 	)
-	// A constant operand is single value by construction, though one which
-	// can span several 64-bit words.
-	if isConst {
-		if nbOfValues != 1 {
-			panic(fmt.Sprintf("constant operand expect 1 value, got %d", nbOfValues))
-		}
-		//
+	// A constant operand is a single value, though one which can span several
+	// 64-bit words.
+	if isConst && nbOfValues == 1 {
 		for value := pool[base]; ; {
 			words = append(words, value.Slice(64).Uint64())
 			//
@@ -60,6 +56,36 @@ func LoadWideWord[W word.Word[W]](regs []descriptor.Register[W], iter *encoding.
 				return WideWord{words}
 			}
 		}
+	} else if isConst {
+		// A constant wider than the machine word is a run of limbs, each as
+		// wide as the word's bandwidth, most significant first (see
+		// transform.ProgramToProgram).  Limbs are therefore read from the last
+		// to the first, each contributing exactly bandwidth bits.
+		var bandwidth = pool[base].Bandwidth()
+		//
+		for i := int(nbOfValues) - 1; i >= 0; i-- {
+			var limb = pool[base+uint16(i)]
+			//
+			for remaining := bandwidth; remaining > 0; {
+				var nbits = min(remaining, 64-off)
+				//
+				cur |= limb.Slice(nbits).Uint64() << off
+				limb = limb.Shr64(uint64(nbits))
+				off += nbits
+				remaining -= nbits
+				// The word is full: emit it.
+				if off == 64 {
+					words = append(words, cur)
+					cur, off = 0, 0
+				}
+			}
+		}
+		// Flush any partial final word.
+		if off > 0 {
+			words = append(words, cur)
+		}
+		//
+		return WideWord{words}
 	}
 	//
 	for i := int(nbOfValues) - 1; i >= 0; i-- {

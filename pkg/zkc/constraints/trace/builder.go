@@ -59,8 +59,6 @@ const (
 	// module (the value held at the accessed address immediately before the
 	// access).
 	RAM_VALUE_READ_PREFIX = "$value_read_"
-	// RAM_TS_WRITTEN_PREFIX prefixes the per-limb timestamp-written columns.
-	RAM_TS_WRITTEN_PREFIX = "$ts_written_"
 	// RAM_TS_READ_PREFIX prefixes the per-limb timestamp-read columns.
 	RAM_TS_READ_PREFIX = "$ts_read_"
 	// RAM_TS_DELTA_PREFIX prefixes the per-limb timestamp-delta columns (the gap
@@ -138,7 +136,7 @@ func NewFullTracer[W Word[W], F Element[F]](program vm.Program[W]) FullTracer[W,
 				modules[i] = initMultiLineFunction[W, F](*m)
 			}
 		case *vm.Memory[W]:
-			modules[i] = initialiseMemory[W, F](program.Field(), *m)
+			modules[i] = initialiseMemory[W, F](*m)
 		}
 		// Update maximum width
 		maxWidth = max(maxWidth, modules[i].Width())
@@ -184,11 +182,11 @@ func (p FullTracer[W, F]) TraceMemory(mid uint16, m vm.RuntimeMemory[W], field f
 	case vm.PRIVATE_WRITE_ONCE_MEMORY, vm.PUBLIC_WRITE_ONCE_MEMORY:
 		traceAccessOnceMemory(m, module, p.scratch)
 	default:
-		traceReadWriteMemory(m.(vm.RuntimeReadWriteMemory[W]), module, field, p.scratch)
+		traceReadWriteMemory(m.(vm.RuntimeReadWriteMemory[W]), module, p.scratch)
 	}
 }
 
-func initialiseMemory[W Word[W], F Element[F]](cfg field.Config, memory vm.Memory[W]) *trace.ModuleBuilder[F] {
+func initialiseMemory[W Word[W], F Element[F]](memory vm.Memory[W]) *trace.ModuleBuilder[F] {
 	switch memory.Kind() {
 	case vm.PRIVATE_STATIC_MEMORY, vm.PUBLIC_STATIC_MEMORY:
 		// ProcessStaticMemory does what is required to represent a static memory within
@@ -200,6 +198,6 @@ func initialiseMemory[W Word[W], F Element[F]](cfg field.Config, memory vm.Memor
 	case vm.PRIVATE_WRITE_ONCE_MEMORY, vm.PUBLIC_WRITE_ONCE_MEMORY:
 		return initAccessOnceMemory[W, F](memory)
 	default:
-		return initReadWriteMemory[W, F](cfg, memory)
+		return initReadWriteMemory[W, F](memory)
 	}
 }

@@ -1389,6 +1389,11 @@ func Test_ZkcUnit_Div_08(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/div/div_08", DEFAULT_UNIT_CONFIG)
 }
 
+// Division / Remainder with a constant wider than a machine word
+func Test_ZkcUnit_Div_09(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/div_09", DEFAULT_UNIT_CONFIG)
+}
+
 // ===================================================================
 // Remainder Tests
 // ===================================================================
@@ -1409,6 +1414,14 @@ func Test_ZkcUnit_Rem_04(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/rem/rem_04", DEFAULT_UNIT_CONFIG)
 }
 
+// P-384 modular multiplication (u768 dividend, 384-bit constant divisor).
+// GF_8209 is excluded as for Mul_02, since the u384 * u384 product cannot be
+// split within its bandwidth (see https://github.com/LFDT-Lineth/zkc/issues/2407).
+func Test_ZkcUnit_Rem_05(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/rem_05", DEFAULT_UNIT_CONFIG.Fields(
+		field.GOLDILOCKS_32, field.MAMABEAR_32, field.KOALABEAR_16, field.KOALABEAR_24))
+}
+
 // ===================================================================
 // Combined Division / Remainder ("/%") Tests
 // ===================================================================
@@ -1426,6 +1439,11 @@ func Test_ZkcUnit_DivMod_02(t *testing.T) {
 // constant dividend
 func Test_ZkcUnit_DivMod_03(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/divmod/divmod_03", DEFAULT_UNIT_CONFIG)
+}
+
+// constant divisor wider than a machine word
+func Test_ZkcUnit_DivMod_04(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/divmod_04", DEFAULT_UNIT_CONFIG)
 }
 
 // ===================================================================
@@ -1817,6 +1835,22 @@ func Test_ZkcUnit_RangeCheck_06(t *testing.T) {
 // Range check wide registers whose range module is padded when nothing else is
 func Test_ZkcUnit_RangeCheck_07(t *testing.T) {
 	checkZkcUnit(t, "zkc/unit/range_check/range_check_07", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_RangeCheck_08(t *testing.T) {
+	checkZkcUnit(t, "zkc/unit/range_check_08", DEFAULT_UNIT_CONFIG)
+}
+
+func Test_ZkcUnit_RangeCheck_09(t *testing.T) {
+	// The expanded trace of the test is not compatible with GF_8209.
+	config := DEFAULT_UNIT_CONFIG.Fields(
+		field.GOLDILOCKS_32,
+		field.MAMABEAR_32,
+		field.MAMABEAR2_32,
+		field.KOALABEAR_16,
+		field.KOALABEAR_24,
+	)
+	checkZkcUnit(t, "zkc/unit/range_check_09", config)
 }
 
 // ===================================================================

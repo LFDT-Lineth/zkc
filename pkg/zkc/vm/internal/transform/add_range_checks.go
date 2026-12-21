@@ -18,7 +18,6 @@ import (
 
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/stack"
-	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/math"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/bytecode"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm/internal/descriptor"
@@ -54,7 +53,7 @@ func RangeSplits[W Word[W]](program descriptor.Program[W]) map[uint]RangeSplit {
 		splits         = make(map[uint]RangeSplit)
 	)
 	//
-	for w, split := range neededRangeWidths(program.Modules(), program.Field(), maxStaticWidth) {
+	for w, split := range neededRangeWidths(program.Modules(), maxStaticWidth) {
 		if w > maxStaticWidth {
 			splits[w] = split
 		}
@@ -75,7 +74,7 @@ func AddRangeChecks[W Word[W]](program descriptor.Program[W]) descriptor.Program
 		// It represents the maximum register width for which a static table can be use to range-check it.
 		maxStaticWidth = math.FloorLog2(program.MaxStaticHeight())
 		// Generate the static range tables.
-		extra = generateRangeModules(modules, program.Field(), maxStaticWidth)
+		extra = generateRangeModules(modules, maxStaticWidth)
 	)
 	// Reassemble the program with the original modules plus the range modules.
 	return descriptor.NewProgram(program.IsTracing(), program.Field(),
@@ -84,11 +83,10 @@ func AddRangeChecks[W Word[W]](program descriptor.Program[W]) descriptor.Program
 
 // generateRangeModules constructs the static range table of every width which
 // needs one, in ascending width order (for deterministic output).
-func generateRangeModules[W Word[W]](modules []descriptor.Module[W], field field.Config,
-	maxStaticWidth uint) []descriptor.Module[W] {
+func generateRangeModules[W Word[W]](modules []descriptor.Module[W], maxStaticWidth uint) []descriptor.Module[W] {
 	var (
 		// Every width which is range-proved, mapped to its decomposition.
-		splits = neededRangeWidths(modules, field, maxStaticWidth)
+		splits = neededRangeWidths(modules, maxStaticWidth)
 		// Freshly generated range modules.
 		extra []descriptor.Module[W]
 		// Widths covered by a static table.
@@ -122,8 +120,7 @@ const MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK uint = 2
 
 // neededRangeWidths computes the decomposition of every width which is
 // range-proved by a lookup.
-func neededRangeWidths[W Word[W]](modules []descriptor.Module[W], field field.Config,
-	maxStaticWidth uint) map[uint]RangeSplit {
+func neededRangeWidths[W Word[W]](modules []descriptor.Module[W], maxStaticWidth uint) map[uint]RangeSplit {
 	var (
 		// Worklist of bitwidths needing to be processed
 		worklist = NewBitwidthSet(maxStaticWidth)
@@ -137,6 +134,11 @@ func neededRangeWidths[W Word[W]](modules []descriptor.Module[W], field field.Co
 			if !mod.IsNative() && !mod.IsOneLine() {
 				worklist.AddWidth(mod.PcWidth())
 			}
+			// Only seed output registers for native functions
+			if mod.IsNative() {
+				worklist.AddChecked(mod.Outputs()...)
+				continue
+			}
 			// Seed from every checked register.
 			worklist.AddChecked(mod.Registers()...)
 			// Seed from every cast, which is range-checked against its own
@@ -145,7 +147,7 @@ func neededRangeWidths[W Word[W]](modules []descriptor.Module[W], field field.Co
 		case *descriptor.Memory[W]:
 			// Seed from every checked column of the memory's table. This include
 			// registers of the memory (address, data, timestamp) and any other columns that are range-checked.
-			for _, w := range memoryColumnWidths(mod, field) {
+			for _, w := range memoryColumnWidths(mod) {
 				worklist.AddWidth(w)
 			}
 		}
@@ -157,7 +159,7 @@ func neededRangeWidths[W Word[W]](modules []descriptor.Module[W], field field.Co
 // memoryColumnWidths returns the width of every column of a given memory's
 // table which is range-proved when generating constraints.
 // Static memories have no range-checked columns, so return nil for them.
-func memoryColumnWidths[W Word[W]](mem *descriptor.Memory[W], field field.Config) []uint {
+func memoryColumnWidths[W Word[W]](mem *descriptor.Memory[W]) []uint {
 	var widths []uint
 	//
 	if mem.IsStatic() {
@@ -168,10 +170,6 @@ func memoryColumnWidths[W Word[W]](mem *descriptor.Memory[W], field field.Config
 		if !reg.IsNative() {
 			widths = append(widths, reg.Bitwidth().Unwrap())
 		}
-	}
-	//
-	if width := mem.StampWidth(); width.HasValue() && mem.IsReadWrite() {
-		widths = append(widths, descriptor.LimbWidths(field.RegisterWidth, width.Unwrap())...)
 	}
 	//
 	return widths
@@ -259,7 +257,7 @@ func newStaticRangeTable[W Word[W]](name string, width uint) descriptor.Module[W
 		contents[i] = w.SetUint64(uint64(i))
 	}
 	//
-	return descriptor.NewMemory(name, descriptor.PRIVATE_STATIC_MEMORY, util.None[uint](), regs, contents)
+	return descriptor.NewMemory(name, descriptor.PRIVATE_STATIC_MEMORY, regs, contents)
 }
 
 // rangeModuleName returns the canonical module name for the range module of a
