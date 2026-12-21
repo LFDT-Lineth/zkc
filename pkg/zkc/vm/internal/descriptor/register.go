@@ -80,6 +80,21 @@ func NewOutputRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[u
 
 // NewComputedRegister constructs a new computed (i.e. internal) register descriptor.
 func NewComputedRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
-	var checked = bitwidth.HasValue()
-	return bytecode.NewRegister(bytecode.COMPUTED_REGISTER.WithRangeCheck(checked), name, bitwidth, padding)
+	var (
+		kind = bytecode.COMPUTED_REGISTER.WithRangeCheck(bitwidth.HasValue())
+	)
+	//
+	return bytecode.NewRegister(kind, name, bitwidth, padding)
+}
+
+// NewStampRegister constructs a new stamp register descriptor: a computed (i.e.
+// internal) register holding the timestamp of a read-write memory.
+// NOTE: this will panic if no bitwidth is given, since a stamp register cannot
+// be native.
+func NewStampRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
+	util.Assert(bitwidth.HasValue(), "stamp register \"%s\" cannot be native", name)
+	//
+	var kind = bytecode.COMPUTED_REGISTER.WithRangeCheck(true).AsStamp()
+	//
+	return bytecode.NewRegister(kind, name, bitwidth, padding)
 }

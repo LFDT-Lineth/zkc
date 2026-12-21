@@ -26,26 +26,26 @@ import (
 // characteristics (public/private, static, read-only, write-only, read-write).
 type Memory[W word.Word[W]] struct {
 	moduleBase[W]
-	kind       MemoryKind
-	contents   []W
-	stampWidth util.Option[uint]
+	kind     MemoryKind
+	contents []W
 }
 
 // NewMemory creates a new memory module with the specified parameters. It
 // initializes a memory region with a given name, kind (ROM, RAM, WOM),
-// timestamp width (present exactly for read-write memories), registers
-// (whose geometry gives size and layout) and initial contents (for static
-// memories only).
+// registers (whose geometry gives size and layout) and initial contents (for
+// static memories only).  A read-write memory carries its timestamp as one or
+// more stamp registers (see NewStampRegister).
 // NOTE: this will panic if a non-static memory is created with some contents,
-// or if the timestamp width is not given exactly when the kind requires one.
-func NewMemory[W word.Word[W]](name string, kind MemoryKind, stampWidth util.Option[uint],
-	registers []Register[W], contents []W) *Memory[W] {
+// or if stamp registers are not given exactly when the kind requires them.
+func NewMemory[W word.Word[W]](name string, kind MemoryKind, registers []Register[W], contents []W) *Memory[W] {
+	var base = newModuleBase(name, registers)
 	// Sanity checks
 	util.Assert(kind.IsStatic() || len(contents) == 0, "unsupported contents for non-static memory")
-	// A timestamp width is meaningful exactly when the kind carries a timestamp.
-	util.Assert(stampWidth.HasValue() == kind.HasTimestamp(), "stampWidth required for read-write memory")
+	// Stamp registers are meaningful exactly when the kind carries a timestamp.
+	util.Assert((base.numStamps > 0) == kind.HasTimestamp(),
+		"stamp registers required exactly for read-write memory (\"%s\")", name)
 	//
-	return &Memory[W]{newModuleBase(name, registers), kind, contents, stampWidth}
+	return &Memory[W]{base, kind, contents}
 }
 
 // AddressRegisters returns the set of registers making up the address lines of
@@ -63,14 +63,6 @@ func (p *Memory[W]) DataRegisters() []Register[W] {
 // Kind returns the underlying kind of memory (e.g. ROM, WOM, RAM, etc)
 func (p *Memory[W]) Kind() MemoryKind {
 	return p.kind
-}
-
-// StampWidth returns the bit width of this memory's timestamp, which is
-// present exactly when Kind().HasTimestamp() holds (i.e. for read-write
-// memories).  Rebuild sites forward it untouched; consumers that have already
-// established the memory is read-write unwrap it.
-func (p *Memory[W]) StampWidth() util.Option[uint] {
-	return p.stampWidth
 }
 
 // IsPublic indicates whether this is a public input or output.
@@ -180,10 +172,6 @@ func (p *Memory[W]) GobEncode() ([]byte, error) {
 		return nil, err
 	}
 	//
-	if err := gobEncoder.Encode(&p.stampWidth); err != nil {
-		return nil, err
-	}
-	//
 	return buffer.Bytes(), nil
 }
 
@@ -209,10 +197,6 @@ func (p *Memory[W]) GobDecode(data []byte) error {
 	}
 	//
 	if err := gobDecoder.Decode(&p.contents); err != nil {
-		return err
-	}
-	//
-	if err := gobDecoder.Decode(&p.stampWidth); err != nil {
 		return err
 	}
 	// Reconstruct the module base (which recomputes the input / output counts).

@@ -400,7 +400,7 @@ func newBitwiseTable[W Word[W]](width uint) descriptor.Module[W] {
 		contents = append(contents, w.SetUint64(a&b), w.SetUint64(a|b), w.SetUint64(a^b))
 	}
 	//
-	return descriptor.NewMemory(helperName(width), descriptor.PRIVATE_STATIC_MEMORY, util.None[uint](), regs, contents)
+	return descriptor.NewMemory(helperName(width), descriptor.PRIVATE_STATIC_MEMORY, regs, contents)
 }
 
 type bitwiseHelperBuilder[W Word[W]] struct {

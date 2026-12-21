@@ -59,6 +59,8 @@ type moduleBase[W word.Word[W]] struct {
 	numInputs uint
 	// Number of output registers
 	numOutputs uint
+	// Number of stamp registers (only relevant for read/write memory)
+	numStamps uint
 }
 
 // New constructs a new function with the given components.
@@ -67,8 +69,9 @@ func newModuleBase[W word.Word[W]](name string, registers []Register[W]) moduleB
 	var (
 		numInputs  = array.CountMatching(registers, func(r Register[W]) bool { return r.IsInput() })
 		numOutputs = array.CountMatching(registers, func(r Register[W]) bool { return r.IsOutput() })
+		numStamps  = array.CountMatching(registers, func(r Register[W]) bool { return r.IsStamp() })
 	)
-	// Check registers sorted as: inputs, outputs then internal.
+	// Check registers sorted as: inputs, outputs, stamps then other internal.
 	if !set.IsSorted(registers, func(r Register[W]) bytecode.Type { return r.Kind() }) {
 		panic("module registers ordered incorrectly")
 	}
@@ -82,7 +85,7 @@ func newModuleBase[W word.Word[W]](name string, registers []Register[W]) moduleB
 		panic("module output limbs ordered incorrectly")
 	}
 	// All good
-	return moduleBase[W]{name, registers, numInputs, numOutputs}
+	return moduleBase[W]{name, registers, numInputs, numOutputs, numStamps}
 }
 
 // HasRegister checks whether a register with the given name exists and, if
@@ -142,6 +145,15 @@ func (p *moduleBase[W]) Register(id RegisterId) Register[W] {
 // function.
 func (p *moduleBase[W]) Registers() []Register[W] {
 	return p.registers
+}
+
+// Stamps returns the set of stamp registers for this module, which sit
+// immediately after its input / output registers.  Only read-write memories
+// have stamp registers: one before register splitting, and one per limb after.
+func (p *moduleBase[W]) Stamps() []Register[W] {
+	var n = p.NumInputOutputs()
+	//
+	return p.registers[n : n+p.numStamps]
 }
 
 // Width returns the number of registers in this module.'
