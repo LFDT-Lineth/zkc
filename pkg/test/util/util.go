@@ -50,6 +50,8 @@ type TestVector struct {
 	expected bool
 	// raw data obtained from JSON
 	data map[string]bit.Array
+	// raw JSON of an already-expanded trace
+	expandedTrace string
 }
 
 // CompileZkc compiles a single zkc source file under a given codegen

@@ -212,6 +212,13 @@ func NewComputedRegister[W word.Word[W]](name RegisterName, bitwidth util.Option
 	return descriptor.NewComputedRegister(name, bitwidth, padding)
 }
 
+// NewStampRegister constructs a stamp register descriptor of the given name and
+// bit-width.  A stamp register holds the timestamp of a read-write memory and
+// cannot be native; hence, this will panic if no bit-width is given.
+func NewStampRegister[W word.Word[W]](name RegisterName, bitwidth util.Option[uint], padding W) Register[W] {
+	return descriptor.NewStampRegister(name, bitwidth, padding)
+}
+
 // NewInputRegister constructs an input register descriptor of the given name
 // and bit-width.  A bit-width of math.MaxUint yields a native (field) register,
 // which carries no fixed bit-width.

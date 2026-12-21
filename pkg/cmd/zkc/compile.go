@@ -837,12 +837,16 @@ func signatureOf[W vm.Word[W]](m vm.Module[W]) string {
 		returns = array.Filter(m.Registers(), func(r vm.Register[W]) bool {
 			return r.IsOutput()
 		})
-		// Read-write memories carry their timestamp width in the signature.
+		stamps = array.Filter(m.Registers(), func(r vm.Register[W]) bool {
+			return r.IsStamp()
+		})
+
 		stamp string
 	)
 	//
-	if mem, ok := m.(*vm.Memory[W]); ok && mem.IsReadWrite() {
-		stamp = fmt.Sprintf("[u%d]", mem.StampWidth().Unwrap())
+	if len(stamps) > 0 {
+		// Read-write memories carry their timestamp width in the signature.
+		stamp = fmt.Sprintf("[%s]", fnArgs(stamps))
 	}
 	//
 	return fmt.Sprintf("%s%s(%s) -> (%s)", m.Name(), stamp, fnArgs(args), fnArgs(returns))

@@ -34,18 +34,20 @@ type Type struct {
 	// rangeChecked registers have dedicated checks to enforce their range (i.e.
 	// bounds).
 	rangeChecked bool
+	// stamp indicates this is a timestamp register.
+	stamp bool
 }
 
 var (
 	// INPUT_REGISTER signals a register used for holding the input values of a
 	// function.
-	INPUT_REGISTER = Type{register.INPUT_REGISTER, true}
+	INPUT_REGISTER = Type{register.INPUT_REGISTER, true, false}
 	// OUTPUT_REGISTER signals a register used for holding the output values of
 	// a function.
-	OUTPUT_REGISTER = Type{register.OUTPUT_REGISTER, true}
+	OUTPUT_REGISTER = Type{register.OUTPUT_REGISTER, true, false}
 	// COMPUTED_REGISTER signals a register whose values are computed from one
 	// (or more) assignments during trace expansion.
-	COMPUTED_REGISTER = Type{register.COMPUTED_REGISTER, true}
+	COMPUTED_REGISTER = Type{register.COMPUTED_REGISTER, true, false}
 )
 
 // WithRangeCheck returns the given type with its checked status updated
@@ -56,9 +58,33 @@ func (p Type) WithRangeCheck(checked bool) Type {
 	return p
 }
 
-// Cmp implementation for Comparable interface
+// AsStamp marks this register type as being a dedicated "stamp" column.  Only
+// computed registers can be stamp registers.
+func (p Type) AsStamp() Type {
+	util.Assert(p.underlying != register.INPUT_REGISTER, "input registers cannot be stamp registers")
+	util.Assert(p.underlying != register.OUTPUT_REGISTER, "output registers cannot be stamp registers")
+	//
+	p.stamp = true
+	//
+	return p
+}
+
+// Cmp implementation for Comparable interface, where inputs come first,
+// followed by outputs then computed registers.  Amongst computed registers,
+// stamps always come before all others.
 func (p Type) Cmp(other Type) int {
-	return p.underlying.Cmp(other.underlying)
+	if c := p.underlying.Cmp(other.underlying); c != 0 {
+		return c
+	}
+	// Same underlying type, so stamps come first.
+	switch {
+	case p.stamp == other.stamp:
+		return 0
+	case p.stamp:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // RegisterName provides a structured register name which includes an optional
@@ -185,6 +211,11 @@ func (p Register[W]) IsComputed() bool {
 	return p.kind.underlying == register.COMPUTED_REGISTER
 }
 
+// IsStamp determines whether or not this is a stamp register
+func (p Register[W]) IsStamp() bool {
+	return p.kind.stamp
+}
+
 // IsRangeChecked determines whether or not this register has a dedicated bounds
 // check.  If so, then the bitwidth of this register is guaranteed regardless.
 func (p Register[W]) IsRangeChecked() bool {
@@ -276,6 +307,10 @@ func (p *Register[W]) GobEncode() ([]byte, error) {
 		return nil, err
 	}
 	//
+	if err := gobEncoder.Encode(p.kind.stamp); err != nil {
+		return nil, err
+	}
+	//
 	if err := gobEncoder.Encode(p.kind.underlying); err != nil {
 		return nil, err
 	}
@@ -303,6 +338,10 @@ func (p *Register[W]) GobDecode(data []byte) error {
 	)
 	//
 	if err := gobDecoder.Decode(&p.kind.rangeChecked); err != nil {
+		return err
+	}
+	//
+	if err := gobDecoder.Decode(&p.kind.stamp); err != nil {
 		return err
 	}
 	//

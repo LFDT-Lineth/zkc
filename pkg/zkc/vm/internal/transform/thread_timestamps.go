@@ -229,7 +229,7 @@ func (t *threader[W]) initNewRegs(fn *Function[W]) []Register[W] {
 		for _, e := range t.effects {
 			t.stampIn[e] = bytecode.RegisterId(len(newRegs))
 			newRegs = append(newRegs, descriptor.NewInputRegister(stampName(t.mods, e),
-				util.Some(t.timestampWidth(e)), padding))
+				t.timestampWidth(e), padding))
 		}
 	}
 	//
@@ -239,7 +239,7 @@ func (t *threader[W]) initNewRegs(fn *Function[W]) []Register[W] {
 		for _, e := range t.effects {
 			t.canonical[e] = bytecode.RegisterId(len(newRegs))
 			newRegs = append(newRegs, descriptor.NewOutputRegister(stampOutName(t.mods, e),
-				util.Some(t.timestampWidth(e)), padding))
+				t.timestampWidth(e), padding))
 		}
 	}
 	//
@@ -324,7 +324,7 @@ func (t *threader[W]) getCanonical(e descriptor.ModuleId) bytecode.RegisterId {
 		name = stampOutName(t.mods, e)
 	}
 	//
-	r := t.alloc.AllocateNamed(name, util.Some(t.timestampWidth(e)))
+	r := t.alloc.AllocateNamed(name, t.timestampWidth(e))
 	t.canonical[e] = r
 	//
 	return r
@@ -384,7 +384,7 @@ func (t *threader[W]) stampRegister(e descriptor.ModuleId, s stampState) (byteco
 		return s.base.Unwrap(), nil
 	}
 	//
-	tmp := t.alloc.Allocate("stamp", util.Some(t.timestampWidth(e)))
+	tmp := t.alloc.Allocate("stamp", t.timestampWidth(e))
 	//
 	return tmp, []Bytecode[W]{t.materialise(s, tmp)}
 }
@@ -531,7 +531,7 @@ func (t *threader[W]) mergeAt(i int, merged stamps, need []bool, incoming []stam
 		if merged.vals[x].kind == stampCanonical {
 			target = t.getCanonical(e)
 		} else {
-			target = t.alloc.Allocate("stamp", util.Some(t.timestampWidth(e)))
+			target = t.alloc.Allocate("stamp", t.timestampWidth(e))
 			t.temps[stampKey{e, merged.vals[x]}] = target
 		}
 		//
@@ -642,7 +642,7 @@ func (t *threader[W]) rewriteBranch(insns []Bytecode[W], i int, states stamps,
 			continue
 		}
 		//
-		tmp := t.alloc.Allocate("stamp", util.Some(t.timestampWidth(e)))
+		tmp := t.alloc.Allocate("stamp", t.timestampWidth(e))
 		t.temps[stampKey{e, stampValue{kind: stampNorm, pc: uint(i)}}] = tmp
 		at(i).fall = append(at(i).fall, t.materialise(t.resolve(x, v), tmp))
 	}
@@ -711,7 +711,7 @@ func (t *threader[W]) threadCall(pc uint, call *bytecode.Call[W], states stamps,
 		// Don't thread return stamp for non-return calls
 		if !call.Never {
 			// Receive the callee's updated stamp into a fresh temporary.
-			returns[j] = t.alloc.Allocate("stamp", util.Some(t.timestampWidth(e)))
+			returns[j] = t.alloc.Allocate("stamp", t.timestampWidth(e))
 			t.temps[stampKey{e, stampValue{kind: stampCallOut, pc: pc}}] = returns[j]
 		}
 	}
@@ -872,19 +872,27 @@ func rebuildVector[W Word[W]](insns []Bytecode[W], inserts map[int]*rowInserts[W
 // memory, as carried by its descriptor (see "memory name[uN](...)").  Stamp
 // registers, temporaries and merge registers for that memory all take this
 // width, so its split limbs line up with the RAM module's timestamp columns.
-func (t *threader[W]) timestampWidth(e descriptor.ModuleId) uint {
-	return t.mods[e].(*descriptor.Memory[W]).StampWidth().Unwrap()
+func (t *threader[W]) timestampWidth(e descriptor.ModuleId) util.Option[uint] {
+	var (
+		mem    = t.mods[e].(*descriptor.Memory[W])
+		stamps = mem.Stamps()
+	)
+	// Following holds because timestamp threading always occurs before register
+	// splitting.
+	util.Assert(len(stamps) == 1, "invalid stamps for read/write memory \"%s\"", mem.Name())
+	// Extract width
+	return stamps[0].Bitwidth()
 }
 
 // stampName returns the name of the stamp-in register threaded for the given
 // memory.
 func stampName[W Word[W]](mods []descriptor.Module[W], id descriptor.ModuleId) descriptor.RegisterName {
-	return descriptor.BaseRegisterName(mods[id].Name() + "$stamp")
+	return descriptor.BaseRegisterName(mods[id].Name() + descriptor.STAMP_NAME)
 }
 
 // stampOutName returns the name of the stamp-out register threaded for the
 // given memory.  NOTE: deliberately not "$stamp'", which would collide with
 // the "'k" suffix used for register limbs after splitting.
 func stampOutName[W Word[W]](mods []descriptor.Module[W], id descriptor.ModuleId) descriptor.RegisterName {
-	return descriptor.BaseRegisterName(mods[id].Name() + "$stamp_out")
+	return descriptor.BaseRegisterName(mods[id].Name() + descriptor.STAMP_NAME + "_out")
 }
