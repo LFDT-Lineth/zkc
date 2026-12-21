@@ -72,28 +72,56 @@ func (e *MachineFailure) Is(target error) bool {
 
 // Config controls the shape of the generated artefact.
 type Config struct {
-	// NoIntervals disables the flow-sensitive interval analysis, falling back
+	// noIntervals disables the flow-sensitive interval analysis, falling back
 	// to width-derived bounds only (more emitted checks, otherwise identical
 	// semantics).  A debugging escape hatch.
-	NoIntervals bool
+	noIntervals bool
 	// Source, when non-empty, is recorded in the generated header (e.g.
 	// "keccakf.zkc sha256:ab12…"), so go:generate workflows can detect a stale
 	// artefact by comparing it against the current source.
-	Source string
-	// CheckPointing strategy
-	CheckPointing util.Option[descriptor.ShardingStrategy]
+	source string
+	// sharding strategy determines the sharding strategy to be used for either
+	// fast-mode execution or tracing.
+	sharding util.Option[descriptor.ShardingStrategy]
+	// tracing indicates whether or not the generated program should output
+	// trace data.
+	tracing bool
 	// Json selects newline-delimited JSON (rather than the binary packets
 	// described above) as the interchange format written to stdout by the
 	// harness: checkpoints as {"$":"0x…"} and the output as a JSON object.
 	// Since this dramatically reduces performance, and Binary only speaks the
 	// binary format, it is only intended for debugging generated programs.
-	Json bool
+	json bool
 }
 
-// WithCheckPointing returns a config with the checkpointing strategy updated
-// accordingly, but which is otherwise identical.
-func (p Config) WithCheckPointing(strategy descriptor.ShardingStrategy) Config {
-	p.CheckPointing = util.Some(strategy)
+// WithJson specifies that the generated program should output in Json (i.e.
+// rather than a binary format).
+func (p Config) WithJson(flag bool) Config {
+	p.json = flag
+	//
+	return p
+}
+
+// WithSource returns a config which includes some supplementary source to be
+// included in the generated program, but which is otherwise identical.
+func (p Config) WithSource(source string) Config {
+	p.source = source
+	//
+	return p
+}
+
+// WithTracing returns a config which specifies whether or not to generate a
+// tracing program, but which is otherwise identical.
+func (p Config) WithTracing(flag bool) Config {
+	p.tracing = flag
+	//
+	return p
+}
+
+// WithSharding returns a config with the sharding strategy updated accordingly,
+// but which is otherwise identical.
+func (p Config) WithSharding(strategy util.Option[descriptor.ShardingStrategy]) Config {
+	p.sharding = strategy
 	//
 	return p
 }
