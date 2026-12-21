@@ -1,0 +1,10 @@
+pub input data(addr:u8) -> (word:u1)
+pub output out(addr:u8) -> (word:u1)
+
+// Lone-u1 CSUB: r = 0 - x - y.
+fn main() {
+    var x:u1 = data[0]
+    var y:u1 = data[1]
+    var r:u1 = 0 - x - y
+    out[0] = r
+}

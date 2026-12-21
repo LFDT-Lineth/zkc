@@ -66,7 +66,7 @@ func newIntervals[W word.Word[W]](fn *descFunction[W], disabled bool) *intervals
 	zero := big.NewInt(0)
 
 	for i, r := range regs {
-		iv.caps[i] = widthMax(min(widthOf(r), 128))
+		iv.caps[i] = widthMax(widthOf(r))
 		iv.entry[i] = zero
 
 		if uint(i) < fn.NumInputs() {

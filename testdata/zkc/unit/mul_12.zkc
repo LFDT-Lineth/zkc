@@ -1,0 +1,20 @@
+pub input args(address:u8) -> (a:u16, b:u16)
+pub output out(address:u8) -> (y:u64)
+
+// OP_MUL with narrow sources, a >64-bit constant and a multi-register target
+// (hi::lo) whose registers each fit the 64-bit register width.  Neither the
+// sources nor the targets are split and the product fits Uint128 bandwidth
+// (97 <= 128 bits); nevertheless, the constant exceeds the register width
+// and, hence, register splitting must lower this into a MulAdd (rather than
+// leaving a multiplication with a >64-bit immediate).
+fn main() {
+    var a:u16
+    var b:u16
+    a, b = args[0]
+    var hi:u64
+    var lo:u64
+    hi::lo = (a as u128) * (b as u128) * 0x10000000000000001
+    out[0] = hi
+    out[1] = lo
+    return
+}

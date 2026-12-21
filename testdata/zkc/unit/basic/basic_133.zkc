@@ -1,0 +1,10 @@
+pub input data(addr:u8) -> (word:u8)
+pub output out(addr:u8) -> (word:u8)
+
+fn main() {
+    var a:u8 = data[0]
+    var hi:u1
+    var lo:u7
+    hi::lo = 200 - a
+    out[0] = hi::lo
+}

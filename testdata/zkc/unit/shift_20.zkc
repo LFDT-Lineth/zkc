@@ -1,0 +1,18 @@
+pub input in(address:u12) -> (in:u128)
+
+// prove that ((x as u96) << n) as u64 == r.  As for shift_19, the width of the
+// shift exceeds that of every operand whilst fitting within Uint128's
+// bandwidth.  However, that width (u96) now lies strictly below the bandwidth
+// and, hence, bits shifted beyond it are discarded (rather than causing the
+// shift to fail).
+fn main() {
+    var x:u64 = in[0] as u64
+    var n:u8 = in[1] as u8
+    var r_exp:u64 = in[2] as u64
+
+    var r:u64 = ((x as u96) << n) as u64
+
+    if (r != r_exp) {
+        fail
+    }
+}

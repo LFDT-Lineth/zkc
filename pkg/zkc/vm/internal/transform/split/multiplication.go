@@ -73,6 +73,7 @@ func Multiplication[W word.Word[W]](mapping LimbsMap[W], alloc Allocator[W], ins
 		return loadConstant(alloc, targetLimbs, insn.Constant)
 	} else if len(targetLimbs) == len(insn.Target) && len(sourceLimbs) == len(insn.Source) &&
 		descriptor.BitwidthOf(alloc, targetLimbs...).Unwrap() <= mapping.BandWidth() &&
+		insn.Constant.FitsWithin(mapping.RegisterWidth()) &&
 		multiplicationFitsBandwidth(alloc, sourceLimbs, insn.Constant, mapping.BandWidth()) {
 		// No register splitting needed: k * a * b and the target both fit within the bandwidth of the field.
 		return []Bytecode[W]{bytecode.MulVecConst(targetLimbs, sourceLimbs, insn.Constant, insn.Bitwidth)}

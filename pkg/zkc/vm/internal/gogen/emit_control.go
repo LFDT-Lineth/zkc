@@ -73,12 +73,9 @@ func collectLabels[W word.Word[W]](code BytecodeVector[W]) map[pos]bool {
 // skip.  Register splitting lays limbs out most-significant first, so the
 // lowest-indexed register (Base) holds the most-significant limb; vectors are
 // therefore compared lexicographically from Base downwards, matching
-// executeSkipIf_rv.  Two-limb elements compare their high limbs first.
+// executeSkipIf_rv.
 func (g *generator[W]) condExpr(fn *descFunction[W], x *bytecode.SkipIf[W]) (string, error) {
-	lhsOps, err := g.registerOperands(fn, x.Left.Registers())
-	if err != nil {
-		return "", err
-	}
+	lhsOps := g.registerOperands(fn, x.Left.Registers())
 
 	rhsOps, err := g.operand(fn, x.Right, uint(len(lhsOps)))
 	if err != nil {
@@ -112,29 +109,13 @@ func (g *generator[W]) condExpr(fn *descFunction[W], x *bytecode.SkipIf[W]) (str
 // through to the following instruction (so endOfFlow is NOT called).  The
 // switch form (over an if-else chain) lets the Go compiler lower the dispatch
 // to a jump table or binary search rather than a linear sequence of compares.
-//
-// A case value fits in 64 bits, so a wide source can only match when its high
-// limb is zero; we therefore switch on the low limb under a high-limb-zero
-// guard, leaving any wide non-zero source to fall through.
 func (g *generator[W]) emitMultiwaySkip(c *code, fn *descFunction[W], x *bytecode.Switch[W],
 	vi, ci, vecLen uint) error {
-	source, err := g.registerOperand(fn, x.Source)
-	if err != nil {
-		return err
-	}
-	//
-	if source.wide() {
-		c.linef("if %s == 0 {", source.hi)
-	}
-	//
+	source := g.registerOperand(fn, x.Source)
 	c.linef("switch %s {", source.expr)
 	//
 	for _, cse := range x.Cases {
-		value, err := uintConst(cse.Value)
-		if err != nil {
-			return err
-		}
-
+		value := uintConst(cse.Value)
 		target := skipTarget(vi, ci, uint(cse.Skip), vecLen)
 		//
 		c.linef("case %d:", value)
@@ -143,11 +124,7 @@ func (g *generator[W]) emitMultiwaySkip(c *code, fn *descFunction[W], x *bytecod
 	}
 	//
 	c.line("}")
-	//
-	if source.wide() {
-		c.line("}")
-	}
-	//
+
 	return nil
 }
 
@@ -160,11 +137,7 @@ func (g *generator[W]) emitDispatch(c *code, fn *descFunction[W], x *bytecode.Di
 	c.line("switch {")
 	//
 	for _, cse := range x.Cases {
-		bit, err := g.registerOperand(fn, cse.Bit)
-		if err != nil {
-			return err
-		}
-
+		bit := g.registerOperand(fn, cse.Bit)
 		target := skipTarget(vi, ci, uint(cse.Skip), vecLen)
 		//
 		c.linef("case %s != 0:", bit.expr)
@@ -177,22 +150,13 @@ func (g *generator[W]) emitDispatch(c *code, fn *descFunction[W], x *bytecode.Di
 	return nil
 }
 
-// elemEq / elemOrd compare one (possibly two-limb) element pair as full values.
+// elemEq / elemOrd compare one element pair.
 func elemEq(a, b operand) string {
-	if !a.wide() && !b.wide() {
-		return fmt.Sprintf("%s == %s", a.expr, b.expr)
-	}
-
-	return fmt.Sprintf("(%s == %s && %s == %s)", a.expr, b.expr, a.hiOr0(), b.hiOr0())
+	return fmt.Sprintf("%s == %s", a.expr, b.expr)
 }
 
 func elemOrd(a, b operand, op string) string {
-	if !a.wide() && !b.wide() {
-		return fmt.Sprintf("(%s %s %s)", a.expr, op, b.expr)
-	}
-
-	return fmt.Sprintf("(%s %s %s || (%s == %s && %s %s %s))",
-		a.hiOr0(), op, b.hiOr0(), a.hiOr0(), b.hiOr0(), a.expr, op, b.expr)
+	return fmt.Sprintf("(%s %s %s)", a.expr, op, b.expr)
 }
 
 // eqExpr renders elementwise equality of two operand lists.

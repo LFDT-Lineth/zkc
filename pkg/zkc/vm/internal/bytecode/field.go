@@ -47,9 +47,17 @@ func (p *FieldArith[W]) Definitions() []RegisterId {
 	return []RegisterId{p.Target}
 }
 
-// Validate implementation for Bytecode interface.
+// Validate implementation for Bytecode interface.  In addition to checking the
+// register operands, this ensures the constant is a (reduced) field element,
+// i.e. strictly below the field's prime modulus.
 func (p *FieldArith[W]) Validate(env Environment[W]) ([]error, bool) {
-	return validateOperands(env, p.Sources, p.Definitions())
+	errors, safe := validateOperands(env, p.Sources, p.Definitions())
+	//
+	if p.Constant.BigInt().Cmp(env.Field().Modulus()) >= 0 {
+		errors = append(errors, fmt.Errorf("constant operand 0x%s is not a field element", p.Constant.Text(16)))
+	}
+	//
+	return errors, safe
 }
 
 func (p *FieldArith[W]) String(env Environment[W]) string {

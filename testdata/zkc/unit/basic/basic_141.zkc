@@ -1,0 +1,13 @@
+pub input data(addr:u8) -> (word:u16)
+pub output out(addr:u8) -> (word:u17)
+
+// Unlike basic_140, both sources are u16. Their sum fits in u17,
+// but negating the full range requires 18 bits including the sign.
+fn main() {
+    var a:u16 = data[0]
+    var b:u16 = data[1]
+    var sign:u1
+    var lo:u16
+    sign::lo = (0 - a - b) as u17
+    out[0] = sign::lo
+}

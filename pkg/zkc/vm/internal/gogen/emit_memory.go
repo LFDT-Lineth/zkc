@@ -57,8 +57,6 @@ func (g *generator[W]) emitMemRead(c *code, fn *descFunction[W], x *bytecode.Rea
 
 	dataRegs := mi.geom.DataRegisters()
 
-	var inner error
-
 	c.block(func() {
 		g.emitAccessPrologue(c, mi, start, len(x.Data), stamp)
 		//
@@ -69,11 +67,7 @@ func (g *generator[W]) emitMemRead(c *code, fn *descFunction[W], x *bytecode.Rea
 				continue
 			}
 
-			l, e := g.limbOf(fn, d)
-			if e != nil {
-				inner = e
-				return
-			}
+			l := g.limbOf(fn, d)
 
 			var (
 				bound *big.Int
@@ -103,7 +97,7 @@ func (g *generator[W]) emitMemRead(c *code, fn *descFunction[W], x *bytecode.Rea
 		}
 	})
 
-	return inner
+	return nil
 }
 
 // emitMemWrite emits a write to a writable memory: decode the address,
@@ -139,17 +133,11 @@ func (g *generator[W]) emitMemWrite(c *code, fn *descFunction[W], x *bytecode.Re
 		return fmt.Errorf("gogen: MEMORY_WRITE data lines mismatch (%d vs %d)", len(x.Data), len(dataRegs))
 	}
 
-	var inner error
-
 	c.block(func() {
 		g.emitAccessPrologue(c, mi, start, len(x.Data), stamp)
 		//
 		for i, s := range x.Data {
-			src, e := g.registerOperand(fn, s)
-			if e != nil {
-				inner = e
-				return
-			}
+			src := g.registerOperand(fn, s)
 
 			if !dataRegs[i].IsNative() {
 				g.checkWidth(c, src, dataRegs[i].Bitwidth().Unwrap())
@@ -166,7 +154,7 @@ func (g *generator[W]) emitMemWrite(c *code, fn *descFunction[W], x *bytecode.Re
 		}
 	})
 
-	return inner
+	return nil
 }
 
 // emitAccessPrologue emits the preamble shared by every read and write of a
@@ -211,10 +199,7 @@ func (g *generator[W]) stampExpr(fn *descFunction[W], mi memInfo[W], stamps []re
 	)
 
 	for i, id := range stamps {
-		w, err := g.regWidth(fn, id)
-		if err != nil {
-			return "", err
-		}
+		w := g.regWidth(fn, id)
 		// Bounding the total also bounds every limb to 64 bits, i.e. to a
 		// single uint64 local.
 		if total += w; total > 64 {
@@ -253,15 +238,7 @@ func (g *generator[W]) addrExpr(fn *descFunction[W], mi memInfo[W], addr []regId
 	expr := "uint64(0)"
 
 	for i, id := range addr {
-		src, err := g.registerOperand(fn, id)
-		if err != nil {
-			return "", err
-		}
-		// The oracle packs addresses in uint64 arithmetic; a wide register
-		// whose high limb cannot be proven empty is out of scope.
-		if src.wide() {
-			return "", fmt.Errorf("gogen: address register wider than 64 bits unsupported")
-		}
+		src := g.registerOperand(fn, id)
 
 		if i == 0 {
 			expr = src.expr
