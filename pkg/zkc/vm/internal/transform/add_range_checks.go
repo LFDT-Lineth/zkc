@@ -209,13 +209,70 @@ func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 	if n%2 == 0 && bitwidths.Visited(n/2) {
 		return n / 2, n / 2
 	}
-	// Second: tries to reuse an existing pair of required widths (n1, n2) with
-	// n1 + n2 == n. The smallest such n1 is chosen for determinism.
-	for lo := uint(1); lo+lo <= n; lo++ {
+
+	var preferedLo uint = uint(0)
+
+	// Second: Try with only one lookup:
+	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK; lo >= 1; lo-- {
 		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
-			return lo, n - lo
+			if preferedLo == 0 {
+				// no match alrready found, select this one
+				preferedLo = lo
+			} else if n-lo <= bitwidths.MaxStaticWidth() {
+				// we found a better match: static table + smaller polynomial range-check
+				preferedLo = lo
+			}
 		}
 	}
+
+	if preferedLo != 0 {
+		return preferedLo, n - preferedLo
+	}
+
+	// Third: tries to reuse an existing pair of required widths (n1, n2) with
+	// n1 + n2 == n. We try to maximise lookups into static tables.
+	// The smallest such n1 is chosen for determinism.
+	var preferedLoNbOfStaticLookup uint = uint(0)
+
+	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK + 1; lo+lo <= n; lo++ {
+		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
+			if preferedLo == 0 {
+				// no match already found, select this one
+				preferedLo = lo
+				if lo <= bitwidths.MaxStaticWidth() {
+					preferedLoNbOfStaticLookup++
+				}
+
+				if n-lo <= bitwidths.MaxStaticWidth() {
+					preferedLoNbOfStaticLookup++
+				}
+			} else {
+				// already found a match, we try to find a better one: we prefer the one with the most static lookups
+				var nbOfStaticLookup uint = 0
+				if lo <= bitwidths.MaxStaticWidth() {
+					nbOfStaticLookup++
+				}
+
+				if n-lo <= bitwidths.MaxStaticWidth() {
+					nbOfStaticLookup++
+				}
+
+				if nbOfStaticLookup > preferedLoNbOfStaticLookup {
+					preferedLo = lo
+					preferedLoNbOfStaticLookup = nbOfStaticLookup
+				}
+			}
+		}
+		// if preferedLoNbOfStaticLookup == 2, we found the best possible match, we can stop searching
+		if preferedLoNbOfStaticLookup == 2 {
+			break
+		}
+	}
+
+	if preferedLo != 0 {
+		return preferedLo, n - preferedLo
+	}
+
 	// Lastly, if no decomposition with already existing module is found, it peels off the highest power of two below n,
 	// leaving the (smaller) remainder as the low half.
 	hi = highestPowerOfTwoBelow(n)
