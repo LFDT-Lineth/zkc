@@ -529,7 +529,7 @@ func (g *generator[W]) emitConcat(c *code, fn *descFunction[W], x *bytecode.Cat[
 
 	for i, id := range x.Sources {
 		o := g.registerOperand(fn, id)
-		w := g.regWidth(fn, id)
+		w := g.localRegWidth(fn, id)
 
 		srcs[i] = o
 		widths[i] = w
@@ -606,7 +606,7 @@ type limb struct {
 }
 
 func (g *generator[W]) limbOf(rmap descriptor.RegisterMap[W], id regId) limb {
-	return limb{id: id, reg: reg(id), width: g.regWidth(rmap, id)}
+	return limb{id: id, reg: reg(id), width: g.localRegWidth(rmap, id)}
 }
 
 // storeView models a store target: exactly one of single / limbs is set.  A

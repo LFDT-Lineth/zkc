@@ -83,7 +83,7 @@ func (g *generator[W]) operand(fn *descFunction[W], op bytecode.Operand[W], n ui
 // installs their nominal constant, so they are NOT folded to literals here
 // (their interval does that, soundly, instead).
 func (g *generator[W]) registerOperand(fn *descFunction[W], id regId) operand {
-	bound := bigMin(g.iv.boundOf(id), widthMax(g.regWidth(fn, id)))
+	bound := bigMin(g.iv.boundOf(id), widthMax(g.localRegWidth(fn, id)))
 
 	op := operand{expr: reg(id), max: bound}
 	if bound.Sign() == 0 {

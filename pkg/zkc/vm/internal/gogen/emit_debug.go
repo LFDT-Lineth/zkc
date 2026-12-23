@@ -220,7 +220,7 @@ func (g *generator[W]) multiLimbBig(fn *descFunction[W], regs []regId) string {
 
 	for _, id := range regs {
 		op := g.registerOperand(fn, id)
-		w := g.regWidth(fn, id)
+		w := g.localRegWidth(fn, id)
 
 		vals = append(vals, op.expr)
 		widths = append(widths, strconv.FormatUint(uint64(w), 10))

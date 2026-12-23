@@ -1400,13 +1400,13 @@ func (g *generator[W]) emitInstruction(c *code, fn *descFunction[W], insn byteco
 // reg returns the Go local name for a register id.
 func reg(id regId) string { return fmt.Sprintf("r%d", id) }
 
-// widthOf returns the width of a register as represented in generated code:
+// localWidthOf returns the width of a register as represented in generated code:
 // its declared width, or 64 for a native (field-element) register, which is a
 // single uint64 local.  A field value fits uint64 since the modulus does (see
 // maxFieldWidth), but a value at rest need not be reduced mod P: the mod-P
 // emitters (emit_field.go) reduce operands as they combine them, mirroring the
 // interpreter, which reduces only inside field ops.
-func widthOf[W word.Word[W]](r descriptor.Register[W]) uint {
+func localWidthOf[W word.Word[W]](r descriptor.Register[W]) uint {
 	if r.IsNative() {
 		return 64
 	}
@@ -1414,13 +1414,13 @@ func widthOf[W word.Word[W]](r descriptor.Register[W]) uint {
 	return r.Bitwidth().Unwrap()
 }
 
-// regWidth returns the width of a function's register (see widthOf).  Register
+// localRegWidth returns the width of a function's register (see widthOf).  Register
 // splitting caps every integer register at the machine word's register width
 // and, hence, at 64 bits (see maxRegisterWidth).
-func (g *generator[W]) regWidth(rmap descriptor.RegisterMap[W], id regId) uint {
+func (g *generator[W]) localRegWidth(rmap descriptor.RegisterMap[W], id regId) uint {
 	var (
 		r = rmap.Register(id)
-		w = widthOf(r)
+		w = localWidthOf(r)
 	)
 
 	util.Assert(w <= maxRegisterWidth, "register %q wider than %d bits (u%d)", r.Name(), maxRegisterWidth, w)
@@ -1485,7 +1485,7 @@ func (g *generator[W]) classifyMemory(m *descriptor.Memory[W]) (memInfo[W], erro
 	// concatenated into a fresh slice since appending to the address registers
 	// would write into the (shared) program being compiled.
 	for _, r := range slices.Concat(info.geom.AddressRegisters(), info.geom.DataRegisters()) {
-		util.Assert(widthOf(r) <= maxRegisterWidth,
+		util.Assert(localWidthOf(r) <= maxRegisterWidth,
 			"memory %q register %q wider than %d bits", m.Name(), r.Name(), maxRegisterWidth)
 	}
 
