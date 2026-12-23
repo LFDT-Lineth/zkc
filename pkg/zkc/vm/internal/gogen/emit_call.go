@@ -109,7 +109,7 @@ func (g *generator[W]) emitCall(c *code, fn *descFunction[W], x *bytecode.Call[W
 
 	for i, target := range x.Returns {
 		// A native (field-element) output is a single uint64 result.
-		ow := widthOf(callee.Register(calleeOutput(callee, i)))
+		ow := localWidthOf(callee.Register(calleeOutput(callee, i)))
 
 		if target == bytecode.DISCARD {
 			rets[i] = ret{outWidth: ow}

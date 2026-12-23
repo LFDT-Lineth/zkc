@@ -529,7 +529,7 @@ func (g *generator[W]) emitConcat(c *code, fn *descFunction[W], x *bytecode.Cat[
 
 	for i, id := range x.Sources {
 		o := g.registerOperand(fn, id)
-		w := g.regWidth(fn, id)
+		w := g.localRegWidth(fn, id)
 
 		srcs[i] = o
 		widths[i] = w
@@ -605,8 +605,8 @@ type limb struct {
 	width uint
 }
 
-func (g *generator[W]) limbOf(fn *descFunction[W], id regId) limb {
-	return limb{id: id, reg: reg(id), width: g.regWidth(fn, id)}
+func (g *generator[W]) limbOf(rmap descriptor.RegisterMap[W], id regId) limb {
+	return limb{id: id, reg: reg(id), width: g.localRegWidth(rmap, id)}
 }
 
 // storeView models a store target: exactly one of single / limbs is set.  A
@@ -619,9 +619,9 @@ type storeView struct {
 }
 
 // buildStore translates a target register vector into a storeView.
-func (g *generator[W]) buildStore(fn *descFunction[W], regs []regId) storeView {
+func (g *generator[W]) buildStore(rmap descriptor.RegisterMap[W], regs []regId) storeView {
 	if len(regs) == 1 {
-		l := g.limbOf(fn, regs[0])
+		l := g.limbOf(rmap, regs[0])
 
 		return storeView{single: &l, total: l.width}
 	}
@@ -630,7 +630,7 @@ func (g *generator[W]) buildStore(fn *descFunction[W], regs []regId) storeView {
 	total := uint(0)
 
 	for i, id := range regs {
-		limbs[i] = g.limbOf(fn, id)
+		limbs[i] = g.limbOf(rmap, id)
 		total += limbs[i].width
 	}
 
@@ -658,7 +658,7 @@ func (g *generator[W]) storeValue(c *code, store storeView, op operand) {
 
 // assignSingle stores a uint64 value into a single register, width-checked.
 func (g *generator[W]) assignSingle(c *code, l limb, op operand) {
-	c.linef("%s = %s", l.reg, op.expr)
+	c.linef("%s = uint64(%s)", l.reg, op.expr)
 	g.checkWidth(c, operand{expr: l.reg, max: op.max}, l.width)
 	g.iv.assign(l.id, op.max)
 }

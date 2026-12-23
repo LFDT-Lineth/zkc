@@ -83,7 +83,7 @@ func Pack[W word.Word[W]](field word.Config, regs []descriptor.Register[W], data
 	var (
 		offset, total uint
 		// Fallback width for native registers.
-		native = lword.ByteWidth(field.BandWidth)
+		native = lword.ByteWidth(field.BitLen())
 	)
 	// Determine total number of bytes required.
 	for i := range data {
@@ -133,7 +133,7 @@ func Unpack[W word.Word[W]](field word.Config, regs []descriptor.Register[W], da
 		words  []W
 		offset uint
 		// Fallback width for native registers.
-		native = lword.ByteWidth(field.BandWidth)
+		native = lword.ByteWidth(field.BitLen())
 	)
 	//
 	for i := 0; offset < uint(len(data)); i++ {

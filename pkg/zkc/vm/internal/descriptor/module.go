@@ -125,6 +125,11 @@ func (p *moduleBase[W]) NumInputOutputs() uint {
 	return p.numInputs + p.numOutputs
 }
 
+// NumStamps returns the number of stamp registers for this function.
+func (p *moduleBase[W]) NumStamps() uint {
+	return p.numStamps
+}
+
 // Name returns the name of this function.
 func (p *moduleBase[W]) Name() string {
 	// Functions always have a multiplier of 1.

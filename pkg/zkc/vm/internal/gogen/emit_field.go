@@ -107,7 +107,7 @@ func (g *generator[W]) emitUintToField(c *code, fn *descFunction[W], x *bytecode
 	total := uint(0)
 
 	for _, id := range x.Source {
-		total += g.regWidth(fn, id)
+		total += g.localRegWidth(fn, id)
 	}
 
 	if total > 64 {
@@ -188,7 +188,7 @@ func (g *generator[W]) vectorWidth(fn *descFunction[W], vec bytecode.RegisterVec
 	var total uint
 
 	for _, id := range vec.Registers() {
-		total += g.regWidth(fn, id)
+		total += g.localRegWidth(fn, id)
 	}
 
 	return total

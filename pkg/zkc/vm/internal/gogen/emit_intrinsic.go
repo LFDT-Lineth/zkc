@@ -454,7 +454,7 @@ func (g *generator[W]) assembleHintOperand(fn *descFunction[W], vec bytecode.Reg
 
 	for i, id := range regs {
 		o := g.registerOperand(fn, id)
-		w := g.regWidth(fn, id)
+		w := g.localRegWidth(fn, id)
 
 		exprs[i] = o.expr
 		widths[i] = w
