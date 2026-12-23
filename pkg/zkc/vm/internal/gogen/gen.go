@@ -706,7 +706,7 @@ func (g *generator[W]) emitMainHarness(c *code) {
 	g.emitOutputWriter(c)
 	//
 	if g.config.CheckPointing.HasValue() {
-		g.emitCheckpointWriter(c)
+		g.emitWriteCheckpoint(c)
 	}
 }
 
@@ -874,7 +874,7 @@ func packetHeaderLiteral(kind byte) string {
 // A checkpoint of a large memory runs to tens of megabytes, so the buffer is
 // package-level and reused: after the first checkpoint, no allocation is made
 // and (under the binary interchange) the payload is written in place.
-func (g *generator[W]) emitCheckpointWriter(c *code) {
+func (g *generator[W]) emitWriteCheckpoint(c *code) {
 	c.line("")
 	c.commentf("buffer reused across checkpoints")
 	c.line("var checkpointBuffer []byte")
@@ -914,7 +914,7 @@ func (g *generator[W]) emitCheckpointWriter(c *code) {
 	c.line("checkpointBuffer = buf")
 	c.line("}")
 	//
-	g.emitBinaryCheckpointWriters(c)
+	g.emitCheckpointWriters(c)
 	g.emitCheckpointWriterHelpers(c)
 }
 

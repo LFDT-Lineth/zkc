@@ -87,18 +87,18 @@ func (g *generator[W]) emitStaticShardingStrategyTick(c *code, id uint, fn *desc
 	c.line("")
 }
 
-func (g *generator[W]) emitBinaryCheckpointWriters(c *code) {
+func (g *generator[W]) emitCheckpointWriters(c *code) {
 	for i, mod := range g.program.Modules() {
 		if mem, ok := mod.(*descriptor.Memory[W]); ok {
 			if !mem.IsStatic() {
 				var info = g.memByID[uint(i)]
-				g.emitBinaryCheckpointWriter(c, info)
+				g.emitCheckpointWriter(c, info)
 			}
 		}
 	}
 }
 
-func (g *generator[W]) emitBinaryCheckpointWriter(c *code, minfo memInfo[W]) {
+func (g *generator[W]) emitCheckpointWriter(c *code, minfo memInfo[W]) {
 	var (
 		name       = sanitize(minfo.name)
 		desc       = minfo.geom
@@ -138,7 +138,7 @@ func (g *generator[W]) emitBinaryCheckpointWriter(c *code, minfo memInfo[W]) {
 	if !desc.IsPaged() {
 		// Unpaged (easy)
 		c.line("buf = append32(buf, 1)")
-		g.emitBinaryPageWriter(c, minfo, minfo.varName, "0")
+		g.emitCheckpointPageWriter(c, minfo, minfo.varName, "0")
 	} else {
 		// Paged (harder)
 		c.line("buf = append32(buf, nPages)")
@@ -146,7 +146,7 @@ func (g *generator[W]) emitBinaryCheckpointWriter(c *code, minfo memInfo[W]) {
 		c.linef("for i, page := range %s {", minfo.varName)
 		c.commentf("ignore empty pages")
 		c.line("if page != nil {")
-		g.emitBinaryPageWriter(c, minfo, "page", "i")
+		g.emitCheckpointPageWriter(c, minfo, "page", "i")
 		c.line("}")
 		c.line("}")
 	}
@@ -157,7 +157,7 @@ func (g *generator[W]) emitBinaryCheckpointWriter(c *code, minfo memInfo[W]) {
 	c.line("")
 }
 
-func (g *generator[W]) emitBinaryPageWriter(c *code, minfo memInfo[W], varName, address string) {
+func (g *generator[W]) emitCheckpointPageWriter(c *code, minfo memInfo[W], varName, address string) {
 	var (
 		desc     = minfo.geom
 		regs     = desc.Registers()
@@ -168,19 +168,21 @@ func (g *generator[W]) emitBinaryPageWriter(c *code, minfo memInfo[W], varName, 
 		rowWidth += g.byteWidthOf(r) >> 3
 	}
 	//
+	c.commentf("page byte length")
+	c.linef("n := uint64(len(%s)) * %d", varName, rowWidth)
+	c.line(`if n > 0xFFFFFFFF { exit("checkpoint: page size exceeds 32bits (%d)\n", n) }`)
 	c.commentf("reserve capacity")
 	//
 	if desc.NumStamps() > 0 {
-		c.linef("buf = reserve(buf, 8+4+((%d+8)*len(%s)))", rowWidth, varName)
+		c.linef("buf = reserve(buf, 8+4+4+((%d+8)*len(%s)))", rowWidth, varName)
 	} else {
-		c.linef("buf = reserve(buf, 8+4+(%d+8*len(%s)))", rowWidth, varName)
+		c.linef("buf = reserve(buf, 8+4+4+(%d*len(%s)))", rowWidth, varName)
 	}
 	//
 	c.commentf("address")
 	c.linef("buf = append64(buf, uint64(%s) * %d)", address, pagedPageSize)
-	c.commentf("row count")
-	c.linef("buf = append32(buf, uint32(len(%s))*%d)", varName, rowWidth)
-	//
+	c.commentf("row byte count")
+	c.line("buf = append32(buf, uint32(n))")
 	c.commentf("row data")
 	c.linef("for _, row := range %s {", varName)
 	//
