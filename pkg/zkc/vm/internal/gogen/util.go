@@ -36,19 +36,28 @@ func (g *generator[W]) emitRegisterDecls(c *code, offset uint, names []string, r
 
 func (g *generator[W]) dataTypeOf(r descriptor.Register[W]) string {
 	var (
-		fieldWidth = g.program.Field().BitLen()
-		bitwidth   = r.Bitwidth().UnwrapOr(fieldWidth)
-		np2        = util_math.NextPowerOfTwo(bitwidth)
+		bitwidth = g.bitWidthOf(r)
+		np2      = util_math.NextPowerOfTwo(bitwidth)
 	)
 	//
 	return fmt.Sprintf("uint%d", max(8, np2))
 }
 
-func (g *generator[W]) byteWidthOf(r descriptor.Register[W]) uint {
+func (g *generator[W]) bitWidthOf(r descriptor.Register[W]) uint {
 	var (
 		fieldWidth = g.program.Field().BitLen()
 		bitwidth   = r.Bitwidth().UnwrapOr(fieldWidth)
-		nBytes     = (bitwidth + 7) / 8
+	)
+	//
+	return bitwidth
+}
+
+// Return the bitwidth of a given register rounded up to the nearest whole byte.
+// E.g. for a register of width 7, return 8, etc.
+func (g *generator[W]) byteWidthOf(r descriptor.Register[W]) uint {
+	var (
+		bitwidth = g.bitWidthOf(r)
+		nBytes   = (bitwidth + 7) / 8
 	)
 	// Round up to nearest byte
 	return nBytes * 8

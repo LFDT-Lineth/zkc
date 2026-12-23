@@ -259,7 +259,7 @@ func (g *generator[W]) emitMemRead(c *code, fn *descFunction[W], insn *bytecode.
 func (g *generator[W]) emitMemReadRegs(c *code, fields []string, targets []bytecode.RegisterId,
 	tgtmap descriptor.RegisterMap[W], sources []descriptor.Register[W]) {
 	// Construct data lines
-	for j := range sources {
+	for j, src := range sources {
 		var (
 			// Determine source field
 			source = fields[j]
@@ -268,11 +268,13 @@ func (g *generator[W]) emitMemReadRegs(c *code, fields []string, targets []bytec
 		)
 		// Check for value discarded
 		if target != bytecode.DISCARD {
-			l := g.limbOf(tgtmap, target)
-			c.linef("%s = uint64(cell.%s)", l.reg, source)
-			// Report the write to the interval analysis (bounded by the
-			// cell's data width).
-			g.iv.assign(l.id, widthMax(widthOf(sources[j])))
+			var (
+				bound = widthMax(g.bitWidthOf(src))
+				l     = g.limbOf(tgtmap, target)
+				expr  = fmt.Sprintf("cell.%s", source)
+			)
+			// Construct assignment
+			g.assignSingle(c, l, operand{expr: expr, max: bound})
 		}
 	}
 }
