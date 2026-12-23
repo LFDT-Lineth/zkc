@@ -135,10 +135,9 @@ func (g *generator[W]) emitMemoryDecoders(c *code) {
 
 func (g *generator[W]) emitMemoryDecoder(c *code, minfo memInfo[W]) {
 	var (
-		fieldWidth = g.program.Field().BitLen()
-		fields     = minfo.fields[minfo.geom.NumInputs():]
-		name       = sanitize(minfo.name)
-		width      uint
+		fields = minfo.fields[minfo.geom.NumInputs():]
+		name   = sanitize(minfo.name)
+		width  uint
 	)
 	// Sum data widths
 	for _, w := range minfo.dataWidths {
@@ -162,7 +161,7 @@ func (g *generator[W]) emitMemoryDecoder(c *code, minfo memInfo[W]) {
 	for i, reg := range minfo.geom.Outputs() {
 		var (
 			dt = g.dataTypeOf(reg)
-			bw = reg.Bitwidth().UnwrapOr(fieldWidth)
+			bw = g.bitWidthOf(reg)
 		)
 		//
 		c.linef("cell.%s = %s(reader.read64(%d))", fields[i], dt, bw)
@@ -187,19 +186,24 @@ func (g *generator[W]) emitMemoryEncoders(c *code) {
 
 func (g *generator[W]) emitMemoryEncoder(c *code, minfo memInfo[W]) {
 	var (
-		name       = sanitize(minfo.name)
-		fieldWidth = g.program.Field().BitLen()
-		fields     = minfo.fields[minfo.geom.NumInputs():]
+		name = sanitize(minfo.name)
+		//fieldWidth = g.program.Field().BitLen()
+		fields  = minfo.fields[minfo.geom.NumInputs():]
+		rowBits uint
 	)
+	// Determine row-width (for now)
+	for _, r := range minfo.geom.Outputs() {
+		rowBits += g.bitWidthOf(r)
+	}
 	//
 	c.linef("func encode_%s() ([]byte, uint) {", name)
-	c.line("var writer bitArray")
+	c.linef("var writer = bitArray{data: make([]byte, 0, ((len(%s)*%d)+7)/8)}", minfo.varName, rowBits)
 	c.commentf("write cells row-by-row")
 	c.linef("for _, cell := range %s {", minfo.varName)
 	//
 	for i, reg := range minfo.geom.Outputs() {
 		var (
-			bw = reg.Bitwidth().UnwrapOr(fieldWidth)
+			bw = g.bitWidthOf(reg)
 		)
 		//
 		c.linef("writer.append64(%d,uint64(cell.%s))", bw, fields[i])

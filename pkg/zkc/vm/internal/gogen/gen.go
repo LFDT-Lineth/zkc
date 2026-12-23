@@ -589,28 +589,6 @@ func parseExtendedHexString(s string) ([]byte, uint) {
 	return data, nbits
 }
 
-// encodeBytes packs one value per data line into a tightly-packed big-endian
-// bit stream, cycling through the line widths; a mirror of the VM's EncodeBits
-// and the inverse of decodeBytes.
-func encodeBytes(values []uint64, widths []uint) ([]byte, uint) {
-	var totalBits uint
-	for i := range values {
-		totalBits += widths[i%len(widths)]
-	}
-	out := make([]byte, (totalBits+7)/8)
-	var off uint
-	for i, v := range values {
-		w := widths[i%len(widths)]
-		for j := uint(0); j < w; j++ {
-			if (v>>(w-1-j))&1 != 0 {
-				out[(off+j)/8] |= 1 << (7 - (off+j)%8)
-			}
-		}
-		off += w
-	}
-	return out, totalBits
-}
-
 type bitArray struct {
 	data []byte
 	// total bits available
