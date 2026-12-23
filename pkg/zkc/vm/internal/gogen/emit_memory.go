@@ -65,7 +65,7 @@ func (g *generator[W]) emitMemoryDeclaration(c *code, minfo memInfo[W]) {
 	switch minfo.role {
 	case sromStatic:
 		c.linef("// Static ROM %q.", minfo.name)
-		c.linef("var %s = []cell_%s{", minfo.varName, name)
+		c.linef("var %s = [...]cell_%s{", minfo.varName, name)
 		g.emitStaticMemoryLiteral(c, minfo)
 		c.line("}")
 		//
