@@ -186,8 +186,7 @@ func (g *generator[W]) emitMemoryEncoders(c *code) {
 
 func (g *generator[W]) emitMemoryEncoder(c *code, minfo memInfo[W]) {
 	var (
-		name = sanitize(minfo.name)
-		//fieldWidth = g.program.Field().BitLen()
+		name    = sanitize(minfo.name)
 		fields  = minfo.fields[minfo.geom.NumInputs():]
 		rowBits uint
 	)
@@ -305,7 +304,10 @@ func (g *generator[W]) emitMemReadStamps(c *code, fields []string, targets []des
 // which disagrees with an existing cell fails, whilst an agreeing rewrite is a
 // no-op.
 func (g *generator[W]) emitMemWrite(c *code, fn *descFunction[W], insn *bytecode.ReadWrite[W]) error {
-	var mi = g.memByID[uint(insn.Id)]
+	var (
+		mi   = g.memByID[uint(insn.Id)]
+		name = sanitize(mi.geom.Name())
+	)
 
 	start, err := g.addrExpr(fn, mi, insn.Address)
 	if err != nil {
@@ -319,11 +321,8 @@ func (g *generator[W]) emitMemWrite(c *code, fn *descFunction[W], insn *bytecode
 			// Determine offset for stamp registers
 			stampOffset = mi.geom.NumInputOutputs()
 		)
-		// Handle memory specific issues
-		varName := g.emitAccessPrologue(c, mi, start)
-		c.commentf("write memory location")
 		// Begin struct literal
-		c.linef("%s[addr] = cell_%s{", varName, sanitize(mi.geom.Name()))
+		c.linef("val := cell_%s{", name)
 		// Construct data lines
 		g.emitMemWriteRegs(c, mi.fields[dataOffset:], mi.geom.Outputs(), fn, insn.Data)
 		// Include stamp lines (if applicable)
@@ -332,6 +331,11 @@ func (g *generator[W]) emitMemWrite(c *code, fn *descFunction[W], insn *bytecode
 		}
 		// End struct literal
 		c.line("}")
+		// Handle memory specific issues
+		varName := g.emitAccessPrologue(c, mi, start)
+		c.commentf("write memory location")
+		// Final assignment
+		c.linef("%s[addr] = val", varName)
 	})
 
 	return nil
@@ -374,12 +378,15 @@ func (g *generator[W]) emitAccessPrologue(c *code, mi memInfo[W], start string) 
 		c.line("}")
 	case womOutput:
 		c.linef("var addr = %s", start)
-		c.commentf("consecutive write check")
-		c.linef("if addr != uint64(len(%s)) {", mi.varName)
+		c.commentf("write-once check")
+		c.linef("if addr < uint64(len(%s)) {", mi.varName)
+		c.linef("if val != %s[addr] {", mi.varName)
 		c.linef("panic(womFailure{addr, \"%s\"})", mi.name)
 		c.line("}")
+		c.line("} else {")
 		c.commentf("ensure capacity")
 		c.linef("%s = expand(%s, addr+1)", mi.varName, mi.varName)
+		c.line("}")
 	default:
 		c.linef("var addr = %s", start)
 		c.commentf("out-of-bounds check")

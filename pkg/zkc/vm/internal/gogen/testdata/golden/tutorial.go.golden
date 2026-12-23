@@ -94,17 +94,21 @@ func zkc_main() {
 	r7 = 0
 	// [0.8] write result[$7] = sum
 	{
-		var addr = r7
-		// consecutive write check
-		if addr != uint64(len(zkc_result)) {
-			panic(womFailure{addr, "result"})
-		}
-		// ensure capacity
-		zkc_result = expand(zkc_result, addr+1)
-		// write memory location
-		zkc_result[addr] = cell_result{
+		val := cell_result{
 			word: uint16(r3),
 		}
+		var addr = r7
+		// write-once check
+		if addr < uint64(len(zkc_result)) {
+			if val != zkc_result[addr] {
+				panic(womFailure{addr, "result"})
+			}
+		} else {
+			// ensure capacity
+			zkc_result = expand(zkc_result, addr+1)
+		}
+		// write memory location
+		zkc_result[addr] = val
 	}
 	// [0.9] ldc $8 = 0x1
 	r8 = 1
@@ -115,17 +119,21 @@ func zkc_main() {
 	}
 	// [0.11] write result[$8] = $9
 	{
-		var addr = r8
-		// consecutive write check
-		if addr != uint64(len(zkc_result)) {
-			panic(womFailure{addr, "result"})
-		}
-		// ensure capacity
-		zkc_result = expand(zkc_result, addr+1)
-		// write memory location
-		zkc_result[addr] = cell_result{
+		val := cell_result{
 			word: uint16(r9),
 		}
+		var addr = r8
+		// write-once check
+		if addr < uint64(len(zkc_result)) {
+			if val != zkc_result[addr] {
+				panic(womFailure{addr, "result"})
+			}
+		} else {
+			// ensure capacity
+			zkc_result = expand(zkc_result, addr+1)
+		}
+		// write memory location
+		zkc_result[addr] = val
 	}
 	// [0.12] ldc $10 = 0x2
 	r10 = 2
@@ -142,17 +150,21 @@ func zkc_main() {
 	}
 	// [0.14] write result[$10] = $11
 	{
-		var addr = r10
-		// consecutive write check
-		if addr != uint64(len(zkc_result)) {
-			panic(womFailure{addr, "result"})
-		}
-		// ensure capacity
-		zkc_result = expand(zkc_result, addr+1)
-		// write memory location
-		zkc_result[addr] = cell_result{
+		val := cell_result{
 			word: uint16(r11),
 		}
+		var addr = r10
+		// write-once check
+		if addr < uint64(len(zkc_result)) {
+			if val != zkc_result[addr] {
+				panic(womFailure{addr, "result"})
+			}
+		} else {
+			// ensure capacity
+			zkc_result = expand(zkc_result, addr+1)
+		}
+		// write memory location
+		zkc_result[addr] = val
 	}
 	// [0.15] ret
 	return

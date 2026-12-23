@@ -80,17 +80,21 @@ func zkc_main() {
 	r6 = uint64(r0 % r1)
 	// [0.6] write result[$4] = $5
 	{
-		var addr = r4
-		// consecutive write check
-		if addr != uint64(len(zkc_result)) {
-			panic(womFailure{addr, "result"})
-		}
-		// ensure capacity
-		zkc_result = expand(zkc_result, addr+1)
-		// write memory location
-		zkc_result[addr] = cell_result{
+		val := cell_result{
 			byte: uint8(r5),
 		}
+		var addr = r4
+		// write-once check
+		if addr < uint64(len(zkc_result)) {
+			if val != zkc_result[addr] {
+				panic(womFailure{addr, "result"})
+			}
+		} else {
+			// ensure capacity
+			zkc_result = expand(zkc_result, addr+1)
+		}
+		// write memory location
+		zkc_result[addr] = val
 	}
 	// [0.7] ldc $7 = 0x1
 	r7 = 1
@@ -102,17 +106,21 @@ func zkc_main() {
 	r8 = uint64(r0 % r1)
 	// [0.9] write result[$7] = $8
 	{
-		var addr = r7
-		// consecutive write check
-		if addr != uint64(len(zkc_result)) {
-			panic(womFailure{addr, "result"})
-		}
-		// ensure capacity
-		zkc_result = expand(zkc_result, addr+1)
-		// write memory location
-		zkc_result[addr] = cell_result{
+		val := cell_result{
 			byte: uint8(r8),
 		}
+		var addr = r7
+		// write-once check
+		if addr < uint64(len(zkc_result)) {
+			if val != zkc_result[addr] {
+				panic(womFailure{addr, "result"})
+			}
+		} else {
+			// ensure capacity
+			zkc_result = expand(zkc_result, addr+1)
+		}
+		// write memory location
+		zkc_result[addr] = val
 	}
 	// [0.10] ret
 	return
