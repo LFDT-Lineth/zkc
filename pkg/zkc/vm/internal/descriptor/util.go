@@ -266,8 +266,6 @@ func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] 
 		return []Register[W]{r}
 	}
 
-	util.Assert(r.Bitwidth().HasValue() && r.Bitwidth().Unwrap() > 0,
-		"non-native register must declare a non-zero bitwidth")
 	// Non-native register can be split, so proceed.
 	var bitwidth = r.Bitwidth().Unwrap()
 	// Special case when register doesn't require splitting.  This is useful
