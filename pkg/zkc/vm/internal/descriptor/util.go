@@ -262,9 +262,10 @@ func SplitConstantReversed[W word.Word[W]](constant W, width uint) []W {
 // bits than the maximum allowed.
 func SplitIntoLimbs[W word.Word[W]](maxWidth uint, r Register[W]) []Register[W] {
 	// We do not split native registers
-	if r.Bitwidth().IsEmpty() {
+	if r.IsNative() {
 		return []Register[W]{r}
 	}
+
 	// Non-native register can be split, so proceed.
 	var bitwidth = r.Bitwidth().Unwrap()
 	// Special case when register doesn't require splitting.  This is useful
