@@ -210,17 +210,32 @@ func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 		return n / 2, n / 2
 	}
 
-	var preferedLo uint = uint(0)
+	var (
+		preferedLo                 uint = uint(0)
+		preferedLoNbOfStaticLookup uint = uint(0)
+	)
 
 	// Second: Try with only one lookup:
 	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK; lo >= 1; lo-- {
 		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
 			if preferedLo == 0 {
-				// no match alrready found, select this one
+				// no match already found, select this one, we might find a better one later
 				preferedLo = lo
-			} else if n-lo <= bitwidths.MaxStaticWidth() {
-				// we found a better match: static table + smaller polynomial range-check
-				preferedLo = lo
+				if n-lo <= bitwidths.MaxStaticWidth() {
+					preferedLoNbOfStaticLookup = 1
+				}
+			} else {
+				// We already have a previous match
+				if (n-lo <= bitwidths.MaxStaticWidth()) || (preferedLoNbOfStaticLookup == 0) {
+					// we found a better match, either:
+					// - static table + smaller polynomial range-check
+					// - previous match was recursive call, and this match is recursive or static call
+					// + smaller polynomial range-check
+					preferedLo = lo
+					if n-lo <= bitwidths.MaxStaticWidth() {
+						preferedLoNbOfStaticLookup = 1
+					}
+				}
 			}
 		}
 	}
@@ -231,13 +246,12 @@ func decompose(n uint, bitwidths *BitwidthSet) (lo, hi uint) {
 
 	// Third: tries to reuse an existing pair of required widths (n1, n2) with
 	// n1 + n2 == n. We try to maximise lookups into static tables.
-	// The smallest such n1 is chosen for determinism.
-	var preferedLoNbOfStaticLookup uint = uint(0)
+	// The smallest such preferedLo is chosen for determinism.
 
 	for lo := MAX_BITWIDTH_POLYNOMIAL_RANGE_CHECK + 1; lo+lo <= n; lo++ {
 		if bitwidths.Visited(lo) && bitwidths.Visited(n-lo) {
 			if preferedLo == 0 {
-				// no match already found, select this one
+				// no match already found, select this one, we might find a better one later
 				preferedLo = lo
 				if lo <= bitwidths.MaxStaticWidth() {
 					preferedLoNbOfStaticLookup++
