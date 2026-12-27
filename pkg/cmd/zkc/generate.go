@@ -61,8 +61,11 @@ func runGenerateCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args [
 		build    = GetBuildConfig[F](cmd, field)
 		output   = GetString(cmd, "output")
 		sharding = GetString(cmd, "sharding")
+		tracing  = GetFlag(cmd, "tracing")
 		json     = GetFlag(cmd, "json")
 		strategy util.Option[vm.ShardingStrategy]
+		src      string
+		err      error
 	)
 	// Ensure gogen flag is set by default
 	if err := cmd.Flags().Set("gogen", "true"); err != nil {
@@ -76,12 +79,19 @@ func runGenerateCmd[F field.Element[F], W vm.Word[W]](cmd *cobra.Command, args [
 	checkFlags(cmd, generateFlags)
 	// Build the word machine from the source files.
 	_, binfile := Build[F, W](build, args...)
+	// Build gogen config
+	config := vm.DEFAULT_GOGEN_CONFIG.
+		WithJson(json).
+		WithSource(sourceProvenance(args)).
+		WithSharding(strategy).
+		WithTracing(tracing)
 	// Translate bytecode => word machine
-	src, err := vm.GoGenGenerate(binfile.ExecutionProgram(), vm.GoGenConfig{
-		Source:        sourceProvenance(args),
-		CheckPointing: strategy,
-		Json:          json,
-	})
+	if tracing {
+		src, err = vm.GoGenGenerate(binfile.TracingProgram(), config)
+	} else {
+		src, err = vm.GoGenGenerate(binfile.ExecutionProgram(), config)
+	}
+	// Sanity check for errors
 	if err != nil {
 		log.Error(err)
 		log.Exit(4)
@@ -115,5 +125,6 @@ func init() {
 	rootCmd.AddCommand(generateCmd)
 	generateCmd.Flags().StringP("output", "o", "", "specify output file for generated Go source (default stdout)")
 	generateCmd.Flags().String("sharding", "", "specify sharding strategy")
+	generateCmd.Flags().BoolP("tracing", "t", false, "generate a tracing program")
 	generateCmd.Flags().Bool("json", true, "specify json interchange format")
 }
