@@ -113,16 +113,17 @@ func DecodeArith_2n1(pc uint32, codes []uint32) (rs0, rs1, rd uint16, n uint32) 
 //	31                                0
 //
 // +--------+--------+--------+--------+
-// |  imm8  |   rs   |   rd   | opcode |
+// |   bw   |   rs   |   rd   | opcode |
 // +--------+--------+--------+--------+
-// |       n/a       |     bitwidth    |
-// +-----------------+-----------------+
+// |               imm32               |
+// +-----------------------------------+
 //
-// Here, rs is a u8 source register, rd is a u8 destination register, imm8 is
-// the small constant operand and opcode is ADDC, SUBC or MULC.  The
-// following word carries the operand bitwidth.  The wide form replaces the
-// constant operand with a u16 constant pool identifier, moving the (now u16)
-// registers into a third word:
+// Here, rs is a u8 source register, rd is a u8 destination register, bw is the
+// (u8) operand bitwidth and opcode is ADDC, SUBC, MULC or CSUB.  The following
+// word carries the constant operand as a u32 immediate.  The wide form replaces
+// the inline immediate with a u16 constant pool identifier and carries the
+// (u16) operand bitwidth in its own word, moving the (now u16) registers into a
+// third word:
 //
 // +--------+--------+--------+--------+
 // |       cid       |  wop   |  WIDE  |
@@ -133,7 +134,7 @@ func DecodeArith_2n1(pc uint32, codes []uint32) (rs0, rs1, rd uint16, n uint32) 
 // +-----------------+-----------------+
 //
 // The wide form is also selected when the registers are small but the constant
-// exceeds a byte, being more compact than the general vectored form.
+// exceeds 32 bits, or the operand bitwidth exceeds a byte.
 // ============================================================================
 
 // encodeArith_2n1c encodes a two-source, one-target arithmetic instruction with
@@ -164,10 +165,11 @@ func encodeArith_1n1c[W word.Word[W]](aop bytecode.Operation, rs, rd uint16, con
 		offset = uint32(aop - bytecode.OP_ADD)
 		opcode = ADDC + uint32(aop-bytecode.OP_ADD)
 	)
-	// The wide (pooled) form carries a constant of arbitrary width; the narrow
-	// form only a u8 immediate.  Both carry the operand bitwidth in the
-	// following word.
-	if IsWideRegisters(rs, rd) || constant.Cmp64(0xff) > 0 {
+	// The narrow form packs the (u8) operand bitwidth into the first word and
+	// carries the constant as a u32 immediate in the following word.  The wide
+	// (pooled) form carries a constant of arbitrary width, and an arbitrary
+	// operand bitwidth, each in its own word.
+	if IsWideRegisters(rs, rd) || constant.Cmp64(0xffffffff) > 0 || bitwidth > 0xff {
 		return []uint32{
 			uint32(env.ConstantIndex(constant))<<16 | (WIDE_ADDC+offset)<<8 | WIDE,
 			uint32(bitwidth),
@@ -176,8 +178,8 @@ func encodeArith_1n1c[W word.Word[W]](aop bytecode.Operation, rs, rd uint16, con
 	}
 	//
 	return []uint32{
-		uint32(constant.Uint64())<<24 | uint32(rs)<<16 | uint32(rd)<<8 | opcode,
-		uint32(bitwidth),
+		uint32(bitwidth)<<24 | uint32(rs)<<16 | uint32(rd)<<8 | opcode,
+		uint32(constant.Uint64()),
 	}
 }
 
@@ -186,9 +188,9 @@ func encodeArith_1n1c[W word.Word[W]](aop bytecode.Operation, rs, rd uint16, con
 // and instruction width.
 func DecodeArith_1n1c[W word.Word[W]](pc uint32, codes []uint32, pool []W) (rs, rd uint16, constant W,
 	bitwidth uint16, n uint32) {
-	bitwidth = uint16(codes[pc+1])
 	//
 	if IsWideForm(pc, codes) {
+		bitwidth = uint16(codes[pc+1])
 		constant = pool[codes[pc]>>16]
 		rd = RegisterId(codes[pc+2] & 0xffff)
 		rs = RegisterId(codes[pc+2] >> 16)
@@ -196,7 +198,8 @@ func DecodeArith_1n1c[W word.Word[W]](pc uint32, codes []uint32, pool []W) (rs, 
 		return rs, rd, constant, bitwidth, 3
 	}
 	//
-	constant = constant.SetUint64(uint64((codes[pc] >> 24) & 0xff))
+	bitwidth = uint16((codes[pc] >> 24) & 0xff)
+	constant = constant.SetUint64(uint64(codes[pc+1]))
 	rd = RegisterId((codes[pc] >> 8) & 0xff)
 	rs = RegisterId((codes[pc] >> 16) & 0xff)
 	//
